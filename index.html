@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.22">
+<meta name="app-version" content="2026-10-30.23">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -98,7 +98,14 @@
   .kcard { border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; padding: .4rem .55rem; margin-bottom: .4rem; font-size: 14px; background: var(--input); }
   .kmeta { color: var(--muted); font-size: 12px; margin-top: .25rem; display: flex; gap: .5rem; align-items: center; justify-content: space-between; }
   .kmeta button { padding: .1rem .5rem; font-size: 13px; }
+  /* grid view (per user): no stage, every tile in an even grid filling the left column */
+  body.grid #stage, body.grid #moreBtn { display: none !important; }
+  body.grid #strip { flex: 1; min-height: 0; align-items: stretch; }
+  body.grid #videos:not(:empty) { height: auto; display: grid; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows, 1), minmax(0, 1fr)); }
+  body.grid #videos .tile { height: auto; min-width: 0; min-height: 0; }
+  body.grid #videos .tile video { width: 100%; height: 100%; object-fit: contain; }
   @media (max-width: 700px) {
+    body.grid #strip { flex: none; height: 60vh; }
     #kboard { display: block; overflow-y: auto; }
     .kcol { overflow: visible; margin-bottom: .75rem; }
     body { height: auto; }
@@ -121,6 +128,7 @@
   <button id="shareBtn" hidden>🖥️ Share screen</button>
   <button id="theme" type="button">Light mode</button>
   <button id="nameBtn" type="button">✏️ Name</button>
+  <button id="viewBtn" type="button" title="Switch between grid and speaker view (only on your screen)"></button>
   <span id="notice"></span>
 </div>
 <div id="main">
@@ -792,6 +800,22 @@
     const text = after ? `▶ +${after}` : "◀";
     if (moreBtn.textContent !== text) moreBtn.textContent = text;
   }
+  // ---- grid / speaker view toggle: only changes this user's screen, remembered in localStorage ----
+  const viewBtn = $("viewBtn");
+  function applyView(grid) {
+    document.body.classList.toggle("grid", grid);
+    viewBtn.textContent = grid ? "🎤 Speaker" : "▦ Grid";
+    localStorage.setItem("view", grid ? "grid" : "speaker");
+  }
+  viewBtn.onclick = () => applyView(!document.body.classList.contains("grid"));
+  applyView(localStorage.getItem("view") === "grid");
+  const fitGrid = () => {
+    const n = videosEl.children.length, cols = Math.max(1, Math.ceil(Math.sqrt(n)));
+    videosEl.style.setProperty("--cols", cols);
+    videosEl.style.setProperty("--rows", Math.max(1, Math.ceil(n / cols)));
+  };
+  new MutationObserver(fitGrid).observe(videosEl, { childList: true });
+  fitGrid();
   moreBtn.onclick = () => {
     if (moreBtn.textContent === "◀") videosEl.scrollTo({ left: 0, behavior: "smooth" });
     else videosEl.scrollBy({ left: videosEl.clientWidth - 40, behavior: "smooth" });

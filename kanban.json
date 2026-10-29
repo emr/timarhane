@@ -232,5 +232,11 @@
   "title": "Chat formu: yazı + Gönder + Resim aynı satırda, Hediye/Ses/Market alt satırda",
   "by": "ZAhmet",
   "status": "done"
+ },
+ {
+  "id": 40,
+  "title": "HATA: bombalar hedefin ekranında görünmüyor",
+  "by": "emo",
+  "status": "todo"
  }
 ]
