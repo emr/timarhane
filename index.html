@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.16">
+<meta name="app-version" content="2026-10-30.17">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -821,8 +821,9 @@
 
   // ---- kanban board at the bottom: the cards live in the <script id="kanban"> block, which the main session
   // updates (open pages pick it up with the 30 s version check). "🚀 Boost" sends the chat command
-  // "/boost <id>"; every page counts one boost per person per card from the chat. ----
-  const BOOST_RE = /^\/boost #?(\d+)$/, boosts = new Map(); // card id -> names of the people who boosted it
+  // "/boost <id>" (pressed again: "/unboost <id>"); every page replays the chat in order, so the latest
+  // boost/unboost per person per card wins. ----
+  const BOOST_RE = /^\/(un)?boost #?(\d+)$/, boosts = new Map(); // card id -> names of the people who boosted it
   const KCOLS = [["done", "✅ Bitti"], ["doing", "🔧 Yapılıyor"], ["todo", "⏳ Yapılacak"]];
   const kboard = $("kboard"), kanbanBtn = $("kanbanBtn");
   let cards = [], kanbanText = null;
@@ -861,17 +862,16 @@
       b.type = "button";
       b.textContent = `🚀 ${who.has(name) ? "Boosted" : "Boost"} · ${who.size}`;
       b.title = who.size ? `Boosted by ${[...who].join(", ")}` : "Boost it so it gets built sooner";
-      b.disabled = who.has(name);
-      b.onclick = () => send({ type: "chat", text: `/boost ${c.id}` });
+      b.onclick = () => send({ type: "chat", text: `/${who.has(name) ? "unboost" : "boost"} ${c.id}` });
       meta.append(b);
     }
     d.append(t, meta);
     return d;
   }
-  function renderBoost(m, id) {
+  function renderBoost(m, id, un) {
     if (!boosts.has(id)) boosts.set(id, new Set());
-    boosts.get(id).add(m.from); // a Set: one boost per person per card
-    add([timeEl(m.at), document.createTextNode(`🚀 ${m.from} boosted #${id}`)], "sfx");
+    boosts.get(id)[un ? "delete" : "add"](m.from); // a Set: one boost per person per card, latest command wins
+    add([timeEl(m.at), document.createTextNode(un ? `↩️ ${m.from} unboosted #${id}` : `🚀 ${m.from} boosted #${id}`)], "sfx");
     renderBoard();
   }
   kanbanBtn.onclick = () => { kboard.hidden = !kboard.hidden; };
@@ -883,7 +883,7 @@
     if (applyMod(m, live)) return;
     if (mod.kick.has(m.from)) return; // kicked people's messages are hidden
     const bo = BOOST_RE.exec(m.text.trim());
-    if (bo) return renderBoost(m, Number(bo[1]));
+    if (bo) return renderBoost(m, Number(bo[2]), !!bo[1]);
     const sh = SHARE_RE.exec(m.text);
     if (sh) {
       if (sh[1] === "on") sharingName = m.from;
