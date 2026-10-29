@@ -1,0 +1,212 @@
+[
+ {
+  "id": 1,
+  "title": "Sohbet sunucusu + WebSocket chat",
+  "by": "host",
+  "status": "done"
+ },
+ {
+  "id": 2,
+  "title": "Görüntülü görüşme (WebRTC)",
+  "by": "host",
+  "status": "done"
+ },
+ {
+  "id": 3,
+  "title": "Pembe kanal (Claude yayını, sonra kapatıldı)",
+  "by": "[GM] Pargali",
+  "status": "done"
+ },
+ {
+  "id": 4,
+  "title": "Canlı Paint çizimi (Claude yayını, sonra kapatıldı)",
+  "by": "normalhasan",
+  "status": "done"
+ },
+ {
+  "id": 5,
+  "title": "Karanlık mod, varsayılan",
+  "by": "[GM] Pargali",
+  "status": "done"
+ },
+ {
+  "id": 6,
+  "title": "Kalıcı sohbet geçmişi",
+  "by": "emo",
+  "status": "done"
+ },
+ {
+  "id": 7,
+  "title": "Sanal hediyeler",
+  "by": "emo",
+  "status": "done"
+ },
+ {
+  "id": 8,
+  "title": "Geliştirici ekranı ve codebase yayını (sonra kapatıldı)",
+  "by": "emo",
+  "status": "done"
+ },
+ {
+  "id": 9,
+  "title": "Token sayacı (sonra kapatıldı)",
+  "by": "emo",
+  "status": "done"
+ },
+ {
+  "id": 10,
+  "title": "Ses efektleri",
+  "by": "emo",
+  "status": "done"
+ },
+ {
+  "id": 11,
+  "title": "Moderasyon",
+  "by": "emo",
+  "status": "done"
+ },
+ {
+  "id": 12,
+  "title": "Ses dalgaları",
+  "by": "emo",
+  "status": "done"
+ },
+ {
+  "id": 13,
+  "title": "İsim hatırlama, /name, /reload, otomatik güncelleme",
+  "by": "emo",
+  "status": "done"
+ },
+ {
+  "id": 14,
+  "title": "Açılınca otomatik görüşmeye katılma",
+  "by": "emo",
+  "status": "done"
+ },
+ {
+  "id": 15,
+  "title": "Konuşan büyük ekranda, kameralar sağda",
+  "by": "II. Ahmet",
+  "status": "done"
+ },
+ {
+  "id": 16,
+  "title": "Kiss cam, kendin büyük ekranda, hizalama",
+  "by": "II. Ahmet",
+  "status": "done"
+ },
+ {
+  "id": 17,
+  "title": "Video boyutları ayarı",
+  "by": "emo",
+  "status": "done"
+ },
+ {
+  "id": 18,
+  "title": "Konuşan geçişine gecikme",
+  "by": "II. Ahmet",
+  "status": "done"
+ },
+ {
+  "id": 19,
+  "title": "Videolar orijinal oranda",
+  "by": "emo",
+  "status": "done"
+ },
+ {
+  "id": 20,
+  "title": "Ekran paylaşımı + tam ekran",
+  "by": "II. Ahmet",
+  "status": "done"
+ },
+ {
+  "id": 21,
+  "title": "Ana ekrana sabitleme (/pin)",
+  "by": "emo",
+  "status": "done"
+ },
+ {
+  "id": 22,
+  "title": "Kişisel sabitleme 📍",
+  "by": "hasan",
+  "status": "done"
+ },
+ {
+  "id": 23,
+  "title": "Moderasyon herkese açık",
+  "by": "emo",
+  "status": "done"
+ },
+ {
+  "id": 24,
+  "title": "Kamera listesinde scroll yok",
+  "by": "emo",
+  "status": "done"
+ },
+ {
+  "id": 25,
+  "title": "Kamera listesi pencereye sığar, +n butonu, son konuşan üstte",
+  "by": "II. Ahmet",
+  "status": "done"
+ },
+ {
+  "id": 26,
+  "title": "Yeni düzen: chat sağda, videolar ana ekranın altında",
+  "by": "emo",
+  "status": "done"
+ },
+ {
+  "id": 27,
+  "title": "Chat'e resim gönderme",
+  "by": "II. Ahmet",
+  "status": "done"
+ },
+ {
+  "id": 28,
+  "title": "Kanban panosu + boost",
+  "by": "emo",
+  "status": "done"
+ },
+ {
+  "id": 29,
+  "title": "Videolar 2'li satırlar, sidebar genişletme (netleştirme bekliyor)",
+  "by": "emo",
+  "status": "todo"
+ },
+ {
+  "id": 30,
+  "title": "Ekrana göre genişlik, isim renkleri, renk paleti teması",
+  "by": "II. Ahmet",
+  "status": "todo"
+ },
+ {
+  "id": 31,
+  "title": "Türkçe konuşmadan yazıya (açılır pencere + indirme)",
+  "by": "II. Ahmet",
+  "status": "todo"
+ },
+ {
+  "id": 32,
+  "title": "Bakiye, market, sis ve flaş bombası",
+  "by": "emo",
+  "status": "todo"
+ },
+ {
+  "id": 33,
+  "title": "Git deposu, her değişiklikte commit, yeniden başlatınca kaldığı yerden devam",
+  "by": "emo",
+  "status": "doing"
+ },
+ {
+  "id": 34,
+  "title": "Kanban sütun sırası: Yapılacak → Yapılıyor → Bitti",
+  "by": "hasan",
+  "status": "todo"
+ },
+ {
+  "id": 35,
+  "title": "Boost geri alma (/unboost, buton tekrar basınca geri alır) — kritik",
+  "by": "emo",
+  "status": "todo"
+ }
+]

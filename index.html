@@ -1,0 +1,953 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="app-version" content="2026-10-30.16">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>wstest chat</title>
+<style>
+  :root { --bg: #121417; --fg: #e6e6e6; --muted: #9aa0a6; --border: #3a3f45; --input: #1e2227; --btn: #2a2f36; color-scheme: dark; }
+  :root.light { --bg: #ffffff; --fg: #111111; --muted: #666666; --border: #cccccc; --input: #ffffff; --btn: #efefef; color-scheme: light; }
+  body { background: var(--bg); color: var(--fg); }
+  input, button { background: var(--input); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; }
+  button { background: var(--btn); }
+  body { font: 15px/1.4 system-ui, sans-serif; max-width: 1200px; margin: 0 auto; padding: 1rem; box-sizing: border-box; height: 100vh; display: flex; flex-direction: column; }
+  #status { font-size: 13px; color: var(--muted); margin-bottom: .5rem; }
+  #controls { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin-bottom: .75rem; }
+  #notice { color: #b45309; font-size: 13px; }
+  #strip { display: flex; gap: .5rem; align-items: center; }
+  #videos { flex: 1; min-width: 0; height: 140px; display: flex; gap: .5rem; overflow: hidden; }
+  #moreBtn { flex-shrink: 0; }
+  #main { flex: 1; min-height: 380px; display: grid; grid-template-columns: 1fr 360px; grid-template-rows: minmax(0, 1fr); gap: .75rem; }
+  #main:has(#videos:empty) { grid-template-columns: 1fr; }
+  #main:has(#videos:empty) #vidcol { display: none; }
+  #vidcol, #chatcol { display: flex; flex-direction: column; gap: .5rem; min-width: 0; min-height: 0; }
+  #stage { position: relative; display: flex; gap: 4px; background: #111; border-radius: 8px; overflow: hidden; flex: 1; min-height: 0; }
+  #stage[hidden], #stage .slot[hidden] { display: none; }
+  #stage .slot { position: relative; flex: 1; min-width: 0; }
+  #stage video { width: 100%; height: 100%; object-fit: contain; display: block; }
+  #stage .slot.modhidden video { visibility: hidden; }
+  #kisscam { display: none; position: absolute; top: .6rem; left: 50%; transform: translateX(-50%); font: 800 30px system-ui, sans-serif; color: #ff4d8d; text-shadow: 0 2px 8px rgba(0, 0, 0, .7); }
+  #stage.kiss #kisscam { display: block; }
+  #stage:fullscreen { height: 100vh; border-radius: 0; }
+  #fullBtn { position: absolute; top: .5rem; right: .5rem; z-index: 2; padding: .2rem .55rem; }
+  #stage .label { position: absolute; left: .5rem; bottom: .5rem; color: #fff; background: rgba(0, 0, 0, .55); padding: .1rem .45rem; border-radius: 4px; font-size: 13px; }
+  .tile.speaking { outline: 3px solid #3fb950; outline-offset: -3px; }
+  #videos:empty { display: none; }
+  .tile { position: relative; background: #111; border-radius: 8px; overflow: hidden; flex-shrink: 0; height: 100%; }
+  .tile video { width: auto; height: 100%; display: block; } /* each video keeps its own shape, nothing cropped */
+  .tile.self video { transform: scaleX(-1); }
+  .tile.self.sharing video { transform: none; }
+  .tile .pinme { position: absolute; top: .4rem; left: .4rem; padding: .1rem .35rem; font-size: 13px; opacity: .6; }
+  .tile .pinme.on { opacity: 1; outline: 2px solid #3fb950; }
+  .tile .label { position: absolute; left: .5rem; bottom: .5rem; color: #fff; background: rgba(0, 0, 0, .55); padding: .1rem .45rem; border-radius: 4px; font-size: 13px; }
+  #log { border: 1px solid var(--border); border-radius: 8px; flex: 1; min-height: 80px; overflow-y: auto; padding: .75rem; }
+  .sys { color: var(--muted); font-style: italic; }
+  .from { font-weight: 600; }
+  .time { color: var(--muted); font-size: 12px; margin-right: .4rem; }
+  form { display: flex; flex-wrap: wrap; gap: .5rem; }
+  #t { min-width: 200px; }
+  input { flex: 1; padding: .5rem; font: inherit; }
+  button { padding: .5rem 1rem; font: inherit; cursor: pointer; }
+  button:disabled { cursor: default; opacity: .5; }
+  .gift { margin: .35rem 0; padding: .5rem .75rem; border-radius: 10px; background: linear-gradient(90deg, rgba(255,105,180,.18), rgba(255,215,0,.18)); border: 1px solid rgba(255,215,0,.45); animation: pop .5s ease-out; }
+  .gift .big { font-size: 1.6rem; vertical-align: middle; margin-right: .4rem; }
+  @keyframes pop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  #giftPanel { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; }
+  #giftPanel[hidden] { display: none; }
+  #giftList { display: flex; gap: .4rem; flex-wrap: wrap; }
+  select { padding: .4rem; font: inherit; background: var(--input); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; }
+  #leaders { font-size: 13px; color: var(--muted); margin-bottom: .5rem; }
+  .burst { position: fixed; bottom: -60px; font-size: 42px; pointer-events: none; animation: rise 2.6s ease-out forwards; z-index: 10; }
+  @keyframes rise { to { transform: translateY(-110vh) rotate(25deg); opacity: 0; } }
+  #sfxPanel { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; }
+  #sfxPanel[hidden] { display: none; }
+  .sfx { color: var(--muted); font-size: 14px; }
+  .tile .modbar { position: absolute; top: .4rem; right: .4rem; display: flex; gap: .25rem; }
+  .tile .modbar button { padding: .1rem .35rem; font-size: 13px; }
+  .tile.modhidden video { visibility: hidden; }
+  .tile .wave { position: absolute; right: .5rem; bottom: .5rem; width: 80px; height: 16px; pointer-events: none; }
+  .chatimg { display: block; max-width: min(100%, 240px); max-height: 180px; margin: .25rem 0; border-radius: 6px; cursor: zoom-in; }
+  #viewer { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .85); cursor: zoom-out; }
+  #viewer[hidden] { display: none; }
+  #viewer img { max-width: 95vw; max-height: 95vh; }
+  #kanban-wrap { position: relative; flex-shrink: 0; margin-top: .5rem; }
+  #kanbanBtn { width: 100%; text-align: left; padding: .35rem .75rem; }
+  #kboard { position: absolute; left: 0; right: 0; bottom: calc(100% + .35rem); height: min(60vh, 520px); z-index: 15; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); gap: .5rem; padding: .5rem; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 -6px 24px rgba(0, 0, 0, .45); }
+  #kboard[hidden] { display: none; }
+  .kcol { overflow-y: auto; min-height: 0; }
+  .kcol h3 { margin: 0 0 .4rem; font-size: 15px; position: sticky; top: 0; background: var(--bg); }
+  .kcard { border: 1px solid var(--border); border-radius: 6px; padding: .4rem .55rem; margin-bottom: .4rem; font-size: 14px; background: var(--input); }
+  .kmeta { color: var(--muted); font-size: 12px; margin-top: .25rem; display: flex; gap: .5rem; align-items: center; justify-content: space-between; }
+  .kmeta button { padding: .1rem .5rem; font-size: 13px; }
+  @media (max-width: 700px) {
+    #kboard { display: block; overflow-y: auto; }
+    .kcol { overflow: visible; margin-bottom: .75rem; }
+    body { height: auto; }
+    #main { grid-template-columns: 1fr; grid-template-rows: auto; }
+    #stage { flex: none; height: min(42vh, 340px); }
+    #log { flex: none; height: 32vh; }
+  }
+</style>
+</head>
+<body>
+<h1>wstest chat</h1>
+<div id="viewer" hidden title="Click or press Esc to close"><img alt=""></div>
+<div id="status">connecting…</div>
+<div id="leaders"></div>
+<div id="controls">
+  <button id="join" hidden disabled>Join call</button>
+  <button id="mic" hidden>Mute</button>
+  <button id="cam" hidden>Camera off</button>
+  <button id="shareBtn" hidden>🖥️ Share screen</button>
+  <button id="theme" type="button">Light mode</button>
+  <button id="nameBtn" type="button">✏️ Name</button>
+  <span id="notice"></span>
+</div>
+<div id="main">
+<div id="vidcol">
+<div id="stage" hidden>
+  <div class="slot"><video autoplay playsinline muted></video><div class="label"></div></div>
+  <div class="slot"><video autoplay playsinline muted></video><div class="label"></div></div>
+  <div id="kisscam">💋 KISS CAM 💋</div>
+  <button id="fullBtn" type="button" title="Full screen">⛶</button>
+</div>
+<div id="strip"><div id="videos"></div><button id="moreBtn" type="button" hidden>▶</button></div>
+</div>
+<div id="chatcol">
+<div id="log"></div>
+<form id="f"><input id="t" autocomplete="off" placeholder="Say something" autofocus><button>Send</button><button type="button" id="giftBtn">🎁 Gift</button><button type="button" id="sfxBtn">🔊 Sound</button><button type="button" id="imgBtn" title="Send an image to everyone in the call (or paste one into the message box)">🖼️ Image</button><input type="file" id="imgFile" accept="image/*" hidden></form>
+<div id="sfxPanel" hidden></div>
+<div id="giftPanel" hidden>
+  <span>Send to</span><select id="giftTo"><option value="everyone">everyone</option></select>
+  <span id="giftList"></span>
+</div>
+</div>
+</div>
+<div id="kanban-wrap">
+<div id="kboard" hidden></div>
+<button id="kanbanBtn" type="button" title="Feature board: done, in progress, to do">📋 Kanban</button>
+</div>
+<script id="kanban" type="application/json">[
+{"id": 1, "title": "Sohbet sunucusu + WebSocket chat", "by": "host", "status": "done"},
+{"id": 2, "title": "Görüntülü görüşme (WebRTC)", "by": "host", "status": "done"},
+{"id": 3, "title": "Pembe kanal (Claude yayını, sonra kapatıldı)", "by": "[GM] Pargali", "status": "done"},
+{"id": 4, "title": "Canlı Paint çizimi (Claude yayını, sonra kapatıldı)", "by": "normalhasan", "status": "done"},
+{"id": 5, "title": "Karanlık mod, varsayılan", "by": "[GM] Pargali", "status": "done"},
+{"id": 6, "title": "Kalıcı sohbet geçmişi", "by": "emo", "status": "done"},
+{"id": 7, "title": "Sanal hediyeler", "by": "emo", "status": "done"},
+{"id": 8, "title": "Geliştirici ekranı ve codebase yayını (sonra kapatıldı)", "by": "emo", "status": "done"},
+{"id": 9, "title": "Token sayacı (sonra kapatıldı)", "by": "emo", "status": "done"},
+{"id": 10, "title": "Ses efektleri", "by": "emo", "status": "done"},
+{"id": 11, "title": "Moderasyon", "by": "emo", "status": "done"},
+{"id": 12, "title": "Ses dalgaları", "by": "emo", "status": "done"},
+{"id": 13, "title": "İsim hatırlama, /name, /reload, otomatik güncelleme", "by": "emo", "status": "done"},
+{"id": 14, "title": "Açılınca otomatik görüşmeye katılma", "by": "emo", "status": "done"},
+{"id": 15, "title": "Konuşan büyük ekranda, kameralar sağda", "by": "II. Ahmet", "status": "done"},
+{"id": 16, "title": "Kiss cam, kendin büyük ekranda, hizalama", "by": "II. Ahmet", "status": "done"},
+{"id": 17, "title": "Video boyutları ayarı", "by": "emo", "status": "done"},
+{"id": 18, "title": "Konuşan geçişine gecikme", "by": "II. Ahmet", "status": "done"},
+{"id": 19, "title": "Videolar orijinal oranda", "by": "emo", "status": "done"},
+{"id": 20, "title": "Ekran paylaşımı + tam ekran", "by": "II. Ahmet", "status": "done"},
+{"id": 21, "title": "Ana ekrana sabitleme (/pin)", "by": "emo", "status": "done"},
+{"id": 22, "title": "Kişisel sabitleme 📍", "by": "hasan", "status": "done"},
+{"id": 23, "title": "Moderasyon herkese açık", "by": "emo", "status": "done"},
+{"id": 24, "title": "Kamera listesinde scroll yok", "by": "emo", "status": "done"},
+{"id": 25, "title": "Kamera listesi pencereye sığar, +n butonu, son konuşan üstte", "by": "II. Ahmet", "status": "done"},
+{"id": 26, "title": "Yeni düzen: chat sağda, videolar ana ekranın altında", "by": "emo", "status": "done"},
+{"id": 27, "title": "Chat'e resim gönderme", "by": "II. Ahmet", "status": "done"},
+{"id": 28, "title": "Kanban panosu + boost", "by": "emo", "status": "done"},
+{"id": 29, "title": "Videolar 2'li satırlar, sidebar genişletme (netleştirme bekliyor)", "by": "emo", "status": "todo"},
+{"id": 30, "title": "Ekrana göre genişlik, isim renkleri, renk paleti teması", "by": "II. Ahmet", "status": "todo"},
+{"id": 31, "title": "Türkçe konuşmadan yazıya (açılır pencere + indirme)", "by": "II. Ahmet", "status": "todo"},
+{"id": 32, "title": "Bakiye, market, sis ve flaş bombası", "by": "emo", "status": "todo"},
+{"id": 33, "title": "Git deposu, her değişiklikte commit, yeniden başlatınca kaldığı yerden devam", "by": "emo", "status": "doing"},
+{"id": 34, "title": "Kanban sütun sırası: Yapılacak → Yapılıyor → Bitti", "by": "hasan", "status": "todo"},
+{"id": 35, "title": "Boost geri alma (/unboost, buton tekrar basınca geri alır) — kritik", "by": "emo", "status": "todo"}
+]</script>
+<script id="chat-history" type="application/json">[]</script>
+<script>
+  // Dark mode is the default; the choice is remembered per browser.
+  const themeBtn = document.getElementById("theme");
+  const applyTheme = (light) => {
+    document.documentElement.classList.toggle("light", light);
+    themeBtn.textContent = light ? "Dark mode" : "Light mode";
+  };
+  applyTheme(localStorage.getItem("theme") === "light");
+  themeBtn.onclick = () => {
+    const light = !document.documentElement.classList.contains("light");
+    localStorage.setItem("theme", light ? "light" : "dark");
+    applyTheme(light);
+  };
+  const $ = (id) => document.getElementById(id);
+  const log = $("log"), statusEl = $("status"), videos = $("videos"), notice = $("notice");
+  const joinBtn = $("join"), micBtn = $("mic"), camBtn = $("cam");
+  // The name is remembered in this browser, so people aren't asked again.
+  let name = localStorage.getItem("name") || (prompt("Your name?") || "anon").trim().slice(0, 24) || "anon";
+  localStorage.setItem("name", name);
+
+  // STUN lets each browser learn its public address so peers can connect directly.
+  const rtcConfig = { iceServers: [{ urls: "stun:stun.l.google.com:19302" }] };
+
+  let ws, localStream = null, inCall = false, signalQueue = Promise.resolve();
+  const peers = new Map(); // peer id -> { pc, tile, pending ICE candidates }
+
+  const send = (msg) => { if (ws?.readyState === 1) ws.send(JSON.stringify(msg)); };
+  const add = (nodes, cls) => {
+    const d = document.createElement("div");
+    if (cls) d.className = cls;
+    d.append(...nodes);
+    log.append(d);
+    log.scrollTop = log.scrollHeight;
+  };
+
+  // ---- video tiles ----
+  function makeTile(label, self) {
+    const tile = document.createElement("div");
+    tile.className = self ? "tile self" : "tile";
+    const video = document.createElement("video");
+    video.autoplay = true;
+    video.playsInline = true;
+    video.muted = self; // never play your own microphone back to yourself
+    const tag = document.createElement("div");
+    tag.className = "label";
+    tag.textContent = label;
+    // 📍 pins this video to your own big view (only on your screen).
+    const pinMe = document.createElement("button");
+    pinMe.type = "button";
+    pinMe.className = "pinme";
+    pinMe.title = "Pin to my main view";
+    pinMe.textContent = "📍";
+    pinMe.onclick = () => {
+      myPin = myPin === tile ? null : tile;
+      for (const b of document.querySelectorAll(".pinme")) b.classList.toggle("on", b.parentElement === myPin);
+    };
+    tile.append(video, tag, pinMe);
+    videos.append(tile);
+    return { tile, video, tag };
+  }
+
+  // ---- peer connections (one per other person in the call) ----
+  function createPeer(id, peerName) {
+    const pc = new RTCPeerConnection(rtcConfig);
+    const { tile, video, tag } = makeTile(peerName, false);
+    const peer = { pc, tile, video, name: peerName, pending: [] };
+    peers.set(id, peer);
+    pc.ondatachannel = (e) => wireImages(peer, e.channel); // images from people who called you
+    tile.append(modBar(peerName));
+    for (const track of localStream.getTracks()) pc.addTrack(track, localStream);
+    pc.ontrack = (e) => {
+      if (video.srcObject !== e.streams[0]) {
+        video.srcObject = e.streams[0];
+        // Browsers may block sound before the first click: play muted, unmute on the first click.
+        video.play().catch(() => { video.muted = true; video.dataset.autoMuted = "1"; video.play().catch(() => {}); });
+      }
+      addMeter(tile, e.streams[0]);
+    };
+    pc.onicecandidate = (e) => {
+      if (e.candidate) send({ type: "signal", to: id, data: { candidate: e.candidate } });
+    };
+    pc.onconnectionstatechange = () => {
+      const s = pc.connectionState;
+      tag.textContent = s === "connected" ? peerName : `${peerName} · ${s}`;
+    };
+    enforceMod();
+    return peer;
+  }
+
+  function removePeer(id) {
+    const peer = peers.get(id);
+    if (!peer) return;
+    peer.pc.close();
+    peer.tile.remove();
+    peers.delete(id);
+  }
+
+  async function callPeer(id, peerName) {
+    const peer = createPeer(id, peerName), { pc } = peer;
+    wireImages(peer, pc.createDataChannel("img")); // made before the offer so the offer includes it
+    await pc.setLocalDescription(await pc.createOffer());
+    send({ type: "signal", to: id, data: { sdp: pc.localDescription } });
+  }
+
+  async function handleSignal({ from, name: peerName, data }) {
+    if (!inCall || !data) return;
+    let peer = peers.get(from);
+    if (data.candidate) {
+      if (!peer) return;
+      if (peer.pc.remoteDescription) await peer.pc.addIceCandidate(data.candidate);
+      else peer.pending.push(data.candidate);
+      return;
+    }
+    if (data.sdp?.type === "offer") {
+      if (mod.kick.has(peerName)) return;
+      peer ??= createPeer(from, peerName);
+      await peer.pc.setRemoteDescription(data.sdp);
+      await peer.pc.setLocalDescription(await peer.pc.createAnswer());
+      send({ type: "signal", to: from, data: { sdp: peer.pc.localDescription } });
+    } else if (data.sdp?.type === "answer" && peer) {
+      await peer.pc.setRemoteDescription(data.sdp);
+    } else {
+      return;
+    }
+    // Candidates that arrived before the offer or answer can be applied now.
+    for (const c of peer.pending.splice(0)) await peer.pc.addIceCandidate(c);
+  }
+
+  // ---- joining and leaving ----
+  async function getMedia() {
+    try {
+      return await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+    } catch {
+      return navigator.mediaDevices.getUserMedia({ audio: true }); // no camera: audio only
+    }
+  }
+
+  async function joinCall() {
+    if (!window.isSecureContext || !navigator.mediaDevices) {
+      notice.textContent = "Video calls need a secure page. Open this app through an https:// link.";
+      return;
+    }
+    joinBtn.disabled = true;
+    notice.textContent = "";
+    try {
+      localStream = await getMedia();
+    } catch (err) {
+      notice.textContent = `Couldn't use camera or microphone: ${err.message}`;
+      joinBtn.disabled = false;
+      return;
+    }
+    if (ws?.readyState !== 1) {
+      localStream.getTracks().forEach((t) => t.stop());
+      localStream = null;
+      notice.textContent = "Lost connection to the server. Try again in a moment.";
+      return;
+    }
+    const self = makeTile(`${name} (you)`, true);
+    self.video.srcObject = localStream;
+    addMeter(self.tile, localStream);
+    inCall = true;
+    joinBtn.textContent = "Leave call";
+    joinBtn.disabled = false;
+    micBtn.hidden = false;
+    camBtn.hidden = localStream.getVideoTracks().length === 0;
+    shareBtn.hidden = false;
+    send({ type: "join-call" });
+    // After a reload you are no longer sharing, even if the saved history says so.
+    if (sharingName === name) send({ type: "chat", text: `🖥️ ${name} stopped sharing\u2063share:off` });
+  }
+
+  function leaveCall(notifyServer) {
+    if (!inCall) return;
+    if (screenTrack) stopShare();
+    inCall = false;
+    for (const id of [...peers.keys()]) removePeer(id);
+    localStream.getTracks().forEach((t) => t.stop());
+    localStream = null;
+    videos.replaceChildren();
+    if (notifyServer) send({ type: "leave-call" });
+    joinBtn.textContent = "Join call";
+    micBtn.hidden = camBtn.hidden = shareBtn.hidden = true;
+    micBtn.textContent = "Mute";
+    camBtn.textContent = "Camera off";
+  }
+
+  function toggle(track, btn, onText, offText) {
+    if (!track) return;
+    track.enabled = !track.enabled;
+    btn.textContent = track.enabled ? onText : offText;
+  }
+
+  joinBtn.onclick = () => (inCall ? leaveCall(true) : joinCall());
+  micBtn.onclick = () => (mod.mute.has(name) ? (notice.textContent = "The moderator muted you.")
+    : toggle(localStream?.getAudioTracks()[0], micBtn, "Mute", "Unmute"));
+  camBtn.onclick = () => (mod.hide.has(name) ? (notice.textContent = "The moderator turned off your video.")
+    : toggle(localStream?.getVideoTracks()[0], camBtn, "Camera off", "Camera on"));
+
+  // ---- server connection ----
+  function connect() {
+    ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+    ws.onopen = () => {
+      statusEl.textContent = "connected";
+      send({ type: "hello", name });
+      joinBtn.disabled = false;
+      if (!inCall && !kickedOut) joinCall(); // everyone joins the call as soon as the page opens
+    };
+    ws.onclose = () => {
+      leaveCall(false); // the server drops call membership with the socket
+      joinBtn.disabled = true;
+      if (kickedOut) { statusEl.textContent = "removed by the moderator"; return; }
+      statusEl.textContent = "disconnected, retrying…";
+      setTimeout(connect, 1500);
+    };
+    ws.onmessage = (e) => {
+      const m = JSON.parse(e.data);
+      switch (m.type) {
+        case "chat":
+          renderChat(m, true);
+          break;
+        case "sys": {
+          add([document.createTextNode(m.text)], "sys");
+          const j = /^(.*) joined$/.exec(m.text), l = /^(.*) left$/.exec(m.text);
+          if (j) people.add(j[1]);
+          if (l) people.delete(l[1]);
+          break;
+        }
+        case "count":
+          statusEl.textContent = `connected · ${m.n} online` + (m.inCall ? ` · ${m.inCall} in call` : "");
+          break;
+        case "call-peers":
+          for (const p of m.peers) if (!mod.kick.has(p.name)) callPeer(p.id, p.name).catch(console.error);
+          break;
+        case "peer-left":
+          removePeer(m.id);
+          break;
+        case "signal":
+          // Handle signals one at a time so offers, answers and candidates stay in order.
+          signalQueue = signalQueue.then(() => handleSignal(m)).catch(console.error);
+          break;
+      }
+    };
+  }
+  // ---- virtual gifts: no real money, just fun. Sent as a chat message with a hidden marker. ----
+  const GIFTS = {
+    rose: { emoji: "🌹", name: "Gül", coins: 10 },
+    tea: { emoji: "☕", name: "Çay", coins: 20 },
+    lokum: { emoji: "🍬", name: "Lokum", coins: 50 },
+    diamond: { emoji: "💎", name: "Elmas", coins: 500 },
+    rocket: { emoji: "🚀", name: "Roket", coins: 1000 },
+  };
+  const GIFT_RE = /\u2063gift:(\w+):(.*)$/;
+  const supporters = new Map(), people = new Set();
+
+  function renderLeaders() {
+    const top = [...supporters].sort((a, b) => b[1] - a[1]).slice(0, 3);
+    $("leaders").textContent = top.length ? "🏆 Top supporters: " + top.map(([n, c]) => `${n} ${c} coins`).join(" · ") : "";
+  }
+  function renderPeople() {
+    const sel = $("giftTo"), cur = sel.value;
+    const names = [...people].filter((n) => n !== name).sort();
+    sel.replaceChildren(new Option("everyone", "everyone"), ...names.map((n) => new Option(n, n)));
+    sel.value = names.includes(cur) ? cur : "everyone";
+  }
+  function burst(emoji, n) {
+    for (let i = 0; i < n; i++) {
+      const s = document.createElement("div");
+      s.className = "burst";
+      s.textContent = emoji;
+      s.style.left = Math.random() * 95 + "vw";
+      s.style.animationDelay = Math.random() * 0.8 + "s";
+      document.body.append(s);
+      setTimeout(() => s.remove(), 3600);
+    }
+  }
+  function timeEl(at) {
+    const t = document.createElement("span");
+    t.className = "time";
+    t.textContent = new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return t;
+  }
+  function renderGift(m, gift, to, live) {
+    const d = document.createElement("div");
+    d.className = "gift";
+    const big = document.createElement("span");
+    big.className = "big";
+    big.textContent = gift.emoji;
+    d.append(timeEl(m.at), big, document.createTextNode(`${m.from} sent ${to} a ${gift.name} (${gift.coins} coins)`));
+    log.append(d);
+    log.scrollTop = log.scrollHeight;
+    supporters.set(m.from, (supporters.get(m.from) || 0) + gift.coins);
+    renderLeaders();
+    if (live) burst(gift.emoji, gift.coins >= 500 ? 24 : 8);
+  }
+  $("giftList").append(...Object.entries(GIFTS).map(([id, g]) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = `${g.emoji} ${g.name} · ${g.coins}`;
+    b.onclick = () => {
+      const to = $("giftTo").value;
+      send({ type: "chat", text: `🎁 ${g.emoji} ${g.name} → ${to}\u2063gift:${id}:${to}` });
+    };
+    return b;
+  }));
+  $("giftBtn").onclick = () => { renderPeople(); $("giftPanel").hidden = !$("giftPanel").hidden; };
+
+  // ---- sound effects: synthesized in the browser, sent as a chat message with a hidden marker ----
+  let actx = null;
+  const audio = () => {
+    actx ??= new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === "suspended") actx.resume();
+    return actx;
+  };
+  // Browsers only allow sound after the user has clicked or typed on the page.
+  document.addEventListener("pointerdown", audio, { once: true });
+  document.addEventListener("keydown", audio, { once: true });
+  document.addEventListener("pointerdown", () => {
+    for (const v of document.querySelectorAll("video[data-auto-muted]")) {
+      delete v.dataset.autoMuted;
+      const p = [...peers.values()].find((x) => x.video === v);
+      v.muted = p ? mod.mute.has(p.name) : v.muted;
+      v.play().catch(() => {});
+    }
+  });
+  function tone(type, f0, f1, start, dur, vol) {
+    const a = audio(), o = a.createOscillator(), g = a.createGain(), t = a.currentTime + start;
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    if (f1) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(a.destination);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  }
+  function noise(start, dur, vol, freq, type = "highpass") {
+    const a = audio(), len = Math.floor(a.sampleRate * dur), buf = a.createBuffer(1, len, a.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
+    src.buffer = buf; f.type = type; f.frequency.value = freq; g.gain.value = vol;
+    src.connect(f).connect(g).connect(a.destination);
+    src.start(a.currentTime + start);
+  }
+  const SOUNDS = {
+    airhorn: { emoji: "📯", name: "Airhorn", play() {
+      for (const [s, d] of [[0, 0.18], [0.22, 0.18], [0.44, 0.7]]) { tone("sawtooth", 466, 0, s, d, 0.15); tone("sawtooth", 471, 0, s, d, 0.1); tone("square", 233, 0, s, d, 0.06); }
+    } },
+    rimshot: { emoji: "🥁", name: "Ba-dum-tss", play() { tone("sine", 160, 60, 0, 0.15, 0.5); tone("sine", 140, 50, 0.18, 0.15, 0.5); noise(0.36, 0.5, 0.35, 6000); } },
+    trombone: { emoji: "🎺", name: "Sad trombone", play() {
+      [[311, 0], [294, 0.45], [277, 0.9]].forEach(([f, s]) => tone("sawtooth", f, f * 0.98, s, 0.4, 0.14));
+      tone("sawtooth", 262, 235, 1.35, 1.1, 0.14);
+    } },
+    boing: { emoji: "🤸", name: "Boing", play() { tone("triangle", 250, 900, 0, 0.12, 0.4); tone("triangle", 900, 180, 0.12, 0.45, 0.35); } },
+    applause: { emoji: "👏", name: "Applause", play() { for (let i = 0; i < 45; i++) noise(Math.random() * 1.6, 0.05 + Math.random() * 0.05, 0.25, 1500 + Math.random() * 2000, "bandpass"); } },
+    crickets: { emoji: "🦗", name: "Crickets", play() { for (let k = 0; k < 3; k++) for (let i = 0; i < 4; i++) tone("sine", 4400, 0, k * 0.7 + i * 0.045, 0.03, 0.08); } },
+  };
+  const SFX_RE = /\u2063sfx:(\w+)$/, lastSound = new Map();
+  let sfxMuted = localStorage.getItem("sfxMuted") === "1";
+  function renderSfx(m, snd, live) {
+    add([timeEl(m.at), document.createTextNode(`🔊 ${m.from} played ${snd.emoji} ${snd.name}`)], "sfx");
+    const now = Date.now();
+    if (!live || sfxMuted || now - (lastSound.get(m.from) || 0) < 1500) return; // per-person cooldown
+    lastSound.set(m.from, now);
+    try { snd.play(); } catch (err) { console.warn("sound failed", err); }
+  }
+  const sfxPanel = $("sfxPanel");
+  const muteBtn = document.createElement("button");
+  muteBtn.type = "button";
+  const paintMute = () => { muteBtn.textContent = sfxMuted ? "🔇 Sounds off" : "🔈 Sounds on"; };
+  muteBtn.onclick = () => { sfxMuted = !sfxMuted; localStorage.setItem("sfxMuted", sfxMuted ? "1" : "0"); paintMute(); };
+  paintMute();
+  sfxPanel.append(...Object.entries(SOUNDS).map(([id, snd]) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = `${snd.emoji} ${snd.name}`;
+    b.onclick = () => send({ type: "chat", text: `🔊 ${snd.emoji} ${snd.name}\u2063sfx:${id}` });
+    return b;
+  }), muteBtn);
+  $("sfxBtn").onclick = () => { audio(); sfxPanel.hidden = !sfxPanel.hidden; };
+
+  // ---- moderation, open to everyone on purpose: chat messages like "/mute hasan" are commands
+  // from anyone, and every browser applies them itself.
+  const MOD_CMD = /^\/(mute|unmute|hide|unhide|kick|unkick) (.+)$/;
+  const MOD_TEXT = { mute: "muted", unmute: "unmuted", hide: "turned off video for", unhide: "turned video back on for", kick: "kicked", unkick: "let back in" };
+  const mod = { mute: new Set(), hide: new Set(), kick: new Set() };
+  let kickedOut = false, pinnedName = null;
+  function applyMod(m, live) {
+    const pin = /^\/(unpin|pin (.+))$/.exec(m.text.trim());
+    if (pin) {
+      pinnedName = pin[2] || null;
+      add([timeEl(m.at), document.createTextNode(pinnedName ? `📌 ${m.from} pinned ${pinnedName} to the main video` : `📌 ${m.from} unpinned the main video`)], "sfx");
+      return true;
+    }
+    if (m.text.trim() === "/reload") {
+      add([timeEl(m.at), document.createTextNode(`🛡️ ${m.from} reloaded everyone's page`)], "sfx");
+      if (live) setTimeout(reloadPage, 800);
+      return true;
+    }
+    const c = MOD_CMD.exec(m.text.trim());
+    if (!c) return false;
+    const [, cmd, who] = c, kind = cmd.replace(/^un/, "");
+    if (cmd.startsWith("un")) mod[kind].delete(who); else mod[kind].add(who);
+    add([timeEl(m.at), document.createTextNode(`🛡️ ${m.from} ${MOD_TEXT[cmd]} ${who}`)], "sfx");
+    if (live) enforceMod();
+    return true;
+  }
+  function enforceMod() {
+    for (const [id, p] of peers) {
+      if (mod.kick.has(p.name)) { removePeer(id); continue; }
+      p.video.muted = mod.mute.has(p.name);
+      p.tile.classList.toggle("modhidden", mod.hide.has(p.name));
+    }
+    if (mod.mute.has(name)) localStream?.getAudioTracks().forEach((t) => (t.enabled = false));
+    if (mod.hide.has(name)) localStream?.getVideoTracks().forEach((t) => (t.enabled = false));
+    if (mod.kick.has(name) && !kickedOut) {
+      kickedOut = true;
+      leaveCall(true);
+      notice.textContent = "The moderator removed you from this chat.";
+      ws?.close();
+    }
+  }
+  function modBar(peerName) {
+    const bar = document.createElement("div");
+    bar.className = "modbar";
+    for (const [kind, icon] of [["mute", "🔇"], ["hide", "📷"], ["kick", "🚫"]]) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.title = kind;
+      b.textContent = icon;
+      b.onclick = () => send({ type: "chat", text: `/${mod[kind].has(peerName) ? "un" + kind : kind} ${peerName}` });
+      bar.append(b);
+    }
+    const pinB = document.createElement("button");
+    pinB.type = "button";
+    pinB.title = "pin to main video";
+    pinB.textContent = "📌";
+    pinB.onclick = () => send({ type: "chat", text: pinnedName === peerName ? "/unpin" : `/pin ${peerName}` });
+    bar.append(pinB);
+    return bar;
+  }
+
+  // ---- sound level waves on each video tile ----
+  const meters = new Set();
+  function addMeter(tile, stream) {
+    if (!stream.getAudioTracks().length || tile.querySelector(".wave")) return;
+    const a = audio(), analyser = a.createAnalyser(), src = a.createMediaStreamSource(stream);
+    analyser.fftSize = 256;
+    src.connect(analyser); // analysis only, not connected to the speakers
+    const canvas = document.createElement("canvas");
+    canvas.className = "wave";
+    canvas.width = 160;
+    canvas.height = 32;
+    tile.append(canvas);
+    meters.add({ tile, canvas, analyser, src, data: new Uint8Array(analyser.fftSize) });
+  }
+  function drawMeters() {
+    for (const m of meters) {
+      if (!m.tile.isConnected) { m.src.disconnect(); meters.delete(m); continue; }
+      m.analyser.getByteTimeDomainData(m.data);
+      const g = m.canvas.getContext("2d"), w = m.canvas.width, h = m.canvas.height;
+      let sum = 0;
+      for (const v of m.data) sum += (v - 128) ** 2;
+      const level = Math.min(1, Math.sqrt(sum / m.data.length) / 30);
+      m.level = level;
+      g.clearRect(0, 0, w, h);
+      g.strokeStyle = `hsl(${140 - level * 140} 90% 55%)`;
+      g.lineWidth = 3;
+      g.beginPath();
+      m.data.forEach((v, i) => {
+        const x = (i / (m.data.length - 1)) * w, y = h / 2 + ((v - 128) / 128) * h * 2;
+        if (i) g.lineTo(x, y); else g.moveTo(x, y);
+      });
+      g.stroke();
+    }
+    pickSpeaker();
+    requestAnimationFrame(drawMeters);
+  }
+  requestAnimationFrame(drawMeters);
+
+  // ---- active speaker: whoever is talking (you too) goes to the big view at the top.
+  // Two people talking at once share it, with a KISS CAM sign. ----
+  const stage = $("stage"), slots = [...stage.querySelectorAll(".slot")];
+  let stageTiles = [], lastSwitch = 0, myPin = null;
+  function pickSpeaker() {
+    const now = performance.now();
+    for (const m of meters) if (m.level > 0.08) {
+      if (now - (m.loudAt || 0) > 300) m.loudSince = now; // a new stretch of talking starts
+      m.loudAt = now;
+    }
+    // Delays: talk for 0.7 s to go up, stay up 1.5 s after going quiet.
+    let tiles = [...meters].filter((m) => m.tile.isConnected && now - (m.loudAt || 0) < 1500 && m.loudAt - m.loudSince > 700)
+      .sort((a, b) => b.level - a.level).slice(0, 2).map((m) => m.tile);
+    if (!tiles.length) tiles = stageTiles.filter((t) => t.isConnected).slice(0, 1); // nobody talking: keep the last speaker
+    // And the view changes at most every 2 s.
+    if (now - lastSwitch < 2000 && stageTiles.length && stageTiles.every((t) => t.isConnected)) tiles = [...stageTiles];
+    // A shared screen always takes the big view.
+    const shareTile = sharingName && (sharingName === name ? document.querySelector("#videos .tile.self.sharing")
+      : [...peers.values()].find((p) => p.name === sharingName)?.tile);
+    if (shareTile?.isConnected) tiles = [shareTile];
+    // A video pinned by the moderator beats everything.
+    const pinTile = pinnedName && (pinnedName === name ? document.querySelector("#videos .tile.self")
+      : [...peers.values()].find((p) => p.name === pinnedName)?.tile);
+    if (pinTile?.isConnected) tiles = [pinTile];
+    if (myPin?.isConnected) tiles = [myPin]; // your own pin wins on your screen
+    if (!tiles.length) {
+      const t = document.querySelector("#videos .tile:not(.self)") || document.querySelector("#videos .tile.self");
+      if (t) tiles = [t];
+    }
+    const slotOf = (t) => (stageTiles.includes(t) ? stageTiles.indexOf(t) : 9);
+    tiles.sort((a, b) => slotOf(a) - slotOf(b)); // keep people in the same slot so the view doesn't swap
+    if (tiles.length !== stageTiles.length || tiles.some((t, i) => t !== stageTiles[i])) lastSwitch = now;
+    for (const t of stageTiles) if (!tiles.includes(t)) t.classList.remove("speaking");
+    for (const t of tiles) t.classList.add("speaking");
+    stageTiles = tiles;
+    stage.hidden = !tiles.length;
+    stage.classList.toggle("kiss", tiles.length === 2);
+    slots.forEach((slot, i) => {
+      const t = tiles[i];
+      slot.hidden = !t;
+      if (!t) return;
+      const v = slot.querySelector("video"), tag = slot.querySelector(".label");
+      const src = t.querySelector("video").srcObject, label = (t === pinTile || t === myPin ? "📌 " : "") + t.querySelector(".label").textContent;
+      if (v.srcObject !== src) { v.srcObject = src; v.play().catch(() => {}); }
+      if (tag.textContent !== label) tag.textContent = label;
+      v.style.transform = t.classList.contains("self") && !t.classList.contains("sharing") ? "scaleX(-1)" : "";
+      slot.classList.toggle("modhidden", t.classList.contains("modhidden"));
+    });
+    layoutSidebar(now);
+  }
+
+  // ---- camera strip under the big view: one row with no scrollbar, extra cameras sit behind a "▶ +n" button,
+  // and the people heard most recently come first ----
+  const videosEl = $("videos"), moreBtn = $("moreBtn");
+  let lastOrder = 0;
+  function layoutSidebar(now) {
+    if (now - lastOrder > 1000) {
+      lastOrder = now;
+      const heard = new Map([...meters].map((m) => [m.tile, m.loudAt || 0]));
+      // CSS order moves tiles without touching the video elements, so nothing restarts.
+      [...videosEl.children].sort((a, b) => (heard.get(b) || 0) - (heard.get(a) || 0)).forEach((t, i) => { t.style.order = i; });
+    }
+    const box = videosEl.getBoundingClientRect();
+    const after = [...videosEl.children].filter((t) => t.getBoundingClientRect().right > box.right + 2).length;
+    moreBtn.hidden = !after && videosEl.scrollLeft === 0;
+    const text = after ? `▶ +${after}` : "◀";
+    if (moreBtn.textContent !== text) moreBtn.textContent = text;
+  }
+  moreBtn.onclick = () => {
+    if (moreBtn.textContent === "◀") videosEl.scrollTo({ left: 0, behavior: "smooth" });
+    else videosEl.scrollBy({ left: videosEl.clientWidth - 40, behavior: "smooth" });
+  };
+
+  // ---- screen sharing: your camera is swapped for your screen, and the big view shows it ----
+  const SHARE_RE = /\u2063share:(on|off)$/;
+  let sharingName = null, screenTrack = null, camTrack = null;
+  const shareBtn = $("shareBtn");
+  async function startShare() {
+    camTrack = localStream?.getVideoTracks()[0];
+    if (!navigator.mediaDevices.getDisplayMedia || !camTrack) {
+      notice.textContent = "Screen sharing needs a desktop browser and a camera connection.";
+      return;
+    }
+    let screen;
+    try { screen = await navigator.mediaDevices.getDisplayMedia({ video: true }); } catch { return; }
+    screenTrack = screen.getVideoTracks()[0];
+    swapVideo(screenTrack, camTrack);
+    screenTrack.onended = stopShare; // the browser's own "Stop sharing" button
+    shareBtn.textContent = "🖥️ Stop sharing";
+    document.querySelector("#videos .tile.self")?.classList.add("sharing");
+    send({ type: "chat", text: `🖥️ ${name} started sharing their screen\u2063share:on` });
+  }
+  function stopShare() {
+    if (!screenTrack) return;
+    const t = screenTrack;
+    screenTrack = null;
+    t.onended = null;
+    t.stop();
+    swapVideo(camTrack, t);
+    shareBtn.textContent = "🖥️ Share screen";
+    document.querySelector("#videos .tile.self")?.classList.remove("sharing");
+    send({ type: "chat", text: `🖥️ ${name} stopped sharing\u2063share:off` });
+  }
+  // Put newTrack where oldTrack was, in the local stream and in every connection.
+  function swapVideo(newTrack, oldTrack) {
+    localStream.removeTrack(oldTrack);
+    localStream.addTrack(newTrack);
+    for (const p of peers.values()) p.pc.getSenders().find((x) => x.track === oldTrack)?.replaceTrack(newTrack);
+  }
+  shareBtn.onclick = () => (screenTrack ? stopShare() : startShare());
+  $("fullBtn").onclick = () => (document.fullscreenElement ? document.exitFullscreen() : stage.requestFullscreen?.());
+  stage.ondblclick = () => $("fullBtn").click();
+
+  // ---- images: shrunk to a small JPEG in the browser and sent straight to everyone in the call over
+  // the call connections (the server can't carry them). Images are not saved; the chat only records
+  // a "sent an image" line. ----
+  const IMG_RE = /\u2063img$/, IMG_MAX = 200000; // bytes, so it fits in one data channel message
+  const viewer = $("viewer");
+  function wireImages(peer, dc) {
+    peer.dc = dc;
+    dc.binaryType = "arraybuffer";
+    dc.onmessage = (e) => {
+      if (typeof e.data !== "string" && !mod.kick.has(peer.name)) showImage(peer.name, new Blob([e.data], { type: "image/jpeg" }));
+    };
+  }
+  function showImage(from, blob) {
+    const img = document.createElement("img");
+    img.className = "chatimg";
+    img.alt = `image from ${from}`;
+    img.src = URL.createObjectURL(blob);
+    img.onload = () => { log.scrollTop = log.scrollHeight; };
+    img.onclick = () => { viewer.querySelector("img").src = img.src; viewer.hidden = false; };
+    const b = document.createElement("span");
+    b.className = "from";
+    b.textContent = from + ": ";
+    add([timeEl(Date.now()), b, img]);
+  }
+  async function shrinkImage(file) {
+    const bmp = await createImageBitmap(file), c = document.createElement("canvas"), g = c.getContext("2d");
+    let blob;
+    for (const [max, q] of [[1024, 0.8], [1024, 0.6], [768, 0.6], [512, 0.5]]) {
+      const s = Math.min(1, max / Math.max(bmp.width, bmp.height));
+      c.width = Math.max(1, Math.round(bmp.width * s));
+      c.height = Math.max(1, Math.round(bmp.height * s));
+      g.fillStyle = "#fff"; // transparent parts would turn black in a JPEG
+      g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(bmp, 0, 0, c.width, c.height);
+      blob = await new Promise((r) => c.toBlob(r, "image/jpeg", q));
+      if (blob.size <= IMG_MAX) break;
+    }
+    return blob;
+  }
+  async function sendImage(file) {
+    if (!file?.type.startsWith("image/")) return;
+    const open = [...peers.values()].filter((p) => p.dc?.readyState === "open");
+    if (!open.length) { notice.textContent = "Images go to the people in the call, and nobody else is in it right now."; return; }
+    let blob;
+    try { blob = await shrinkImage(file); } catch { notice.textContent = "Couldn't read that image."; return; }
+    const buf = await blob.arrayBuffer();
+    for (const p of open) try { p.dc.send(buf); } catch (err) { console.warn("image not sent to", p.name, err); }
+    notice.textContent = "";
+    showImage(name, blob);
+    send({ type: "chat", text: `🖼️ ${name} sent an image\u2063img` });
+  }
+  $("imgBtn").onclick = () => $("imgFile").click();
+  $("imgFile").onchange = () => { sendImage($("imgFile").files[0]); $("imgFile").value = ""; };
+  $("t").addEventListener("paste", (e) => {
+    const f = [...(e.clipboardData?.files || [])].find((x) => x.type.startsWith("image/"));
+    if (f) { e.preventDefault(); sendImage(f); }
+  });
+  viewer.onclick = () => { viewer.hidden = true; };
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") viewer.hidden = true; });
+
+  // ---- kanban board at the bottom: the cards live in the <script id="kanban"> block, which the main session
+  // updates (open pages pick it up with the 30 s version check). "🚀 Boost" sends the chat command
+  // "/boost <id>"; every page counts one boost per person per card from the chat. ----
+  const BOOST_RE = /^\/boost #?(\d+)$/, boosts = new Map(); // card id -> names of the people who boosted it
+  const KCOLS = [["done", "✅ Bitti"], ["doing", "🔧 Yapılıyor"], ["todo", "⏳ Yapılacak"]];
+  const kboard = $("kboard"), kanbanBtn = $("kanbanBtn");
+  let cards = [], kanbanText = null;
+  function setKanban(text) {
+    if (text === kanbanText) return;
+    try { cards = JSON.parse(text); kanbanText = text; } catch (err) { return console.error("bad kanban block", err); }
+    renderBoard();
+  }
+  const boostCount = (id) => boosts.get(id)?.size || 0;
+  function renderBoard() {
+    const n = {};
+    kboard.replaceChildren(...KCOLS.map(([status, title]) => {
+      const list = cards.filter((c) => c.status === status);
+      if (status === "done") list.sort((a, b) => b.id - a.id); // newest first
+      if (status === "todo") list.sort((a, b) => boostCount(b.id) - boostCount(a.id) || a.id - b.id); // most boosted is next
+      n[status] = list.length;
+      const col = document.createElement("div"), h = document.createElement("h3");
+      col.className = "kcol";
+      h.textContent = `${title} (${list.length})`;
+      col.append(h, ...list.map(kanbanCard));
+      return col;
+    }));
+    kanbanBtn.textContent = `📋 Kanban · ✅ ${n.done} · 🔧 ${n.doing} · ⏳ ${n.todo}`;
+  }
+  function kanbanCard(c) {
+    const d = document.createElement("div"), t = document.createElement("div"), meta = document.createElement("div"), by = document.createElement("span");
+    d.className = "kcard";
+    d.dataset.id = c.id;
+    t.textContent = `#${c.id} ${c.title}`;
+    meta.className = "kmeta";
+    by.textContent = `👤 ${c.by}`;
+    by.title = `requested by ${c.by}`;
+    meta.append(by);
+    if (c.status === "todo") {
+      const who = boosts.get(c.id) || new Set(), b = document.createElement("button");
+      b.type = "button";
+      b.textContent = `🚀 ${who.has(name) ? "Boosted" : "Boost"} · ${who.size}`;
+      b.title = who.size ? `Boosted by ${[...who].join(", ")}` : "Boost it so it gets built sooner";
+      b.disabled = who.has(name);
+      b.onclick = () => send({ type: "chat", text: `/boost ${c.id}` });
+      meta.append(b);
+    }
+    d.append(t, meta);
+    return d;
+  }
+  function renderBoost(m, id) {
+    if (!boosts.has(id)) boosts.set(id, new Set());
+    boosts.get(id).add(m.from); // a Set: one boost per person per card
+    add([timeEl(m.at), document.createTextNode(`🚀 ${m.from} boosted #${id}`)], "sfx");
+    renderBoard();
+  }
+  kanbanBtn.onclick = () => { kboard.hidden = !kboard.hidden; };
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") kboard.hidden = true; });
+  setKanban($("kanban").textContent);
+
+  function renderChat(m, live = false) {
+    people.add(m.from);
+    if (applyMod(m, live)) return;
+    if (mod.kick.has(m.from)) return; // kicked people's messages are hidden
+    const bo = BOOST_RE.exec(m.text.trim());
+    if (bo) return renderBoost(m, Number(bo[1]));
+    const sh = SHARE_RE.exec(m.text);
+    if (sh) {
+      if (sh[1] === "on") sharingName = m.from;
+      else if (sharingName === m.from) sharingName = null;
+      add([timeEl(m.at), document.createTextNode(m.text.replace(SHARE_RE, ""))], "sfx");
+      return;
+    }
+    if (IMG_RE.test(m.text)) return add([timeEl(m.at), document.createTextNode(`🖼️ ${m.from} sent an image` + (live ? "" : " (images aren't saved)"))], "sfx");
+    const g = GIFT_RE.exec(m.text);
+    if (g && GIFTS[g[1]]) return renderGift(m, GIFTS[g[1]], g[2], live);
+    const sx = SFX_RE.exec(m.text);
+    if (sx && SOUNDS[sx[1]]) return renderSfx(m, SOUNDS[sx[1]], live);
+    const time = document.createElement("span");
+    time.className = "time";
+    time.textContent = new Date(m.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const b = document.createElement("span");
+    b.className = "from";
+    b.textContent = m.from + ": ";
+    add([time, b, document.createTextNode(m.text)]);
+  }
+
+  // Saved history is written into this page by history-recorder.mjs.
+  try {
+    const past = JSON.parse($("chat-history").textContent || "[]");
+    past.forEach((m) => renderChat(m));
+    if (past.length) add([document.createTextNode("Earlier messages are above. New ones appear below.")], "sys");
+  } catch (err) {
+    console.error("could not load chat history", err);
+  }
+  enforceMod();
+  if (!kickedOut) connect();
+
+  $("f").onsubmit = (e) => {
+    e.preventDefault();
+    const t = $("t"), rename = /^\/name\s+(.+)$/.exec(t.value.trim());
+    if (rename) setName(rename[1]);
+    else if (t.value.trim()) send({ type: "chat", text: t.value });
+    t.value = "";
+  };
+
+  // ---- renaming: "/name New Name" or the Name button ----
+  function setName(n) {
+    n = n.trim().slice(0, 24);
+    if (!n || n === name) return;
+    name = n;
+    localStorage.setItem("name", name);
+    send({ type: "hello", name }); // the server announces it as "<new name> joined"
+  }
+  $("nameBtn").onclick = () => setName(prompt("New name?", name) || "");
+
+  // ---- reloads: rejoin the call afterwards, and reload by itself when the app is updated ----
+  function reloadPage() {
+    location.reload();
+  }
+  const APP_VERSION = document.querySelector('meta[name="app-version"]').content;
+  setInterval(async () => {
+    try {
+      const html = await (await fetch(location.pathname, { cache: "no-store" })).text();
+      const v = /<meta name="app-version" content="([^"]+)"/.exec(html)?.[1];
+      if (v && v !== APP_VERSION) reloadPage();
+      const k = /<script id="kanban" type="application\/json">([\s\S]*?)<\/script>/.exec(html);
+      if (k) setKanban(k[1]); // the board changed: redraw it without a reload
+    } catch {}
+  }, 30000);
+</script>
+</body>
+</html>

@@ -1,0 +1,2 @@
+# Commit index.html with the chat-history block emptied to [] (filter defined in .git/config).
+index.html filter=nochat

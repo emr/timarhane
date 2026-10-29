@@ -1,0 +1,6 @@
+node_modules/
+# Chat data stays local and private.
+history.jsonl
+*.tmp
+*.kanban-tmp
+.DS_Store
