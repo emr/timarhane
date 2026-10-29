@@ -183,7 +183,7 @@
   "id": 31,
   "title": "Türkçe konuşmadan yazıya (açılır pencere + indirme)",
   "by": "II. Ahmet",
-  "status": "todo"
+  "status": "doing"
  },
  {
   "id": 32,
@@ -213,6 +213,12 @@
   "id": 36,
   "title": "Video çerçevelerinde bağlantı kalitesi",
   "by": "emo",
+  "status": "todo"
+ },
+ {
+  "id": 37,
+  "title": "Kişiye özel görünüm: grid düzeni (Google Meet gibi)",
+  "by": "hasan",
   "status": "todo"
  }
 ]
