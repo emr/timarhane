@@ -195,7 +195,7 @@
   "id": 33,
   "title": "Git deposu, her değişiklikte commit, yeniden başlatınca kaldığı yerden devam",
   "by": "emo",
-  "status": "doing"
+  "status": "done"
  },
  {
   "id": 34,
@@ -207,6 +207,6 @@
   "id": 35,
   "title": "Boost geri alma (/unboost, buton tekrar basınca geri alır) — kritik",
   "by": "emo",
-  "status": "todo"
+  "status": "doing"
  }
 ]
