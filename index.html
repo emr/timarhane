@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.23">
+<meta name="app-version" content="2026-10-30.24">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -74,6 +74,7 @@
   .bombfx { position: fixed; inset: 0; pointer-events: none; z-index: 50; transition: opacity linear; }
   .bombfx.smoke { background: rgba(120,120,120,.85); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
   .bombfx.flash { background: #fff; }
+  .bombfx.fart { background: rgba(110,160,40,.45); }
   .sfx { color: var(--muted); font-size: 14px; }
   .tile .modbar { position: absolute; top: .4rem; right: .4rem; display: flex; gap: .25rem; }
   .tile .modbar button { padding: .1rem .35rem; font-size: 13px; }
@@ -146,7 +147,6 @@
 <form id="f"><input id="t" autocomplete="off" placeholder="Say something" autofocus><button>Send</button><button type="button" id="imgBtn" title="Send an image to everyone in the call (or paste one into the message box)">🖼️ Image</button><div class="row2"><button type="button" id="giftBtn">🎁 Gift</button><button type="button" id="sfxBtn">🔊 Sound</button><button type="button" id="marketBtn">🛒 Market</button><span id="coins" title="Your coins"></span><input type="file" id="imgFile" accept="image/*" hidden><button type="button" id="trToggle" title="Türkçe konuşmanızı yazıya çevirip görüşmedeki herkese gönderir">📝 Transcript</button><button type="button" id="trOpen" title="Transcript penceresini aç/kapat">📜</button></div></form>
 <div id="sfxPanel" hidden></div>
 <div id="marketPanel" hidden>
-  <span>Throw at</span><select id="bombTo"></select>
   <span id="marketList"></span>
 </div>
 <div id="giftPanel" hidden>
@@ -520,6 +520,16 @@
   const BOMBS = {
     smoke: { emoji: "💨", name: "Smoke bomb", coins: 100, ms: 5000 },
     flash: { emoji: "⚡", name: "Flash bomb", coins: 150, ms: 2000 },
+    fart: { emoji: "💨💩", name: "Osuruk bombası", coins: 80, ms: 3000, sound() { // low, wobbly, noisy ~1 s
+      const a = audio(), t = a.currentTime, o = a.createOscillator(), lfo = a.createOscillator(), lg = a.createGain(), f = a.createBiquadFilter(), g = a.createGain();
+      o.type = "sawtooth"; o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(60, t + 1);
+      lfo.frequency.value = 18; lg.gain.value = 25; lfo.connect(lg).connect(o.frequency);
+      f.type = "lowpass"; f.frequency.value = 400;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t + 1);
+      o.connect(f).connect(g).connect(a.destination);
+      o.start(t); lfo.start(t); o.stop(t + 1.05); lfo.stop(t + 1.05);
+      noise(0, 1, 0.3, 300, "lowpass");
+    } },
   };
   const BOMB_RE = /\u2063bomb:(\w+):(.*)$/, lastBomb = new Map(), BOMB_COOLDOWN = 10000;
   function bombFx(kind, ms) {
@@ -530,11 +540,12 @@
     setTimeout(() => d.remove(), ms + 200);
   }
   function renderBomb(m, bomb, kind, to, live) {
-    add([timeEl(m.at), document.createTextNode(`${bomb.emoji} ${m.from} threw a ${bomb.name} at ${to}`)], "sfx");
+    add([timeEl(m.at), document.createTextNode(`${bomb.emoji} ${m.from} threw a ${bomb.name} at ${to === "all" ? "everyone" : to}`)], "sfx");
     const now = Date.now();
-    if (!live || to !== name || now - (lastBomb.get(m.from) || 0) < BOMB_COOLDOWN) return; // per-sender cooldown
+    if (!live || m.from === name || (to !== "all" && to !== name) || now - (lastBomb.get(m.from) || 0) < BOMB_COOLDOWN) return; // per-sender cooldown
     lastBomb.set(m.from, now);
     bombFx(kind, bomb.ms);
+    if (bomb.sound && !sfxMuted) try { bomb.sound(); } catch (err) { console.warn("sound failed", err); }
   }
   let myLastBomb = 0;
   $("marketList").append(...Object.entries(BOMBS).map(([id, bm]) => {
@@ -542,20 +553,15 @@
     b.type = "button";
     b.textContent = `${bm.emoji} ${bm.name} · ${bm.coins}`;
     b.onclick = () => {
-      const to = $("bombTo").value;
-      if (!to) return alert("Nobody to throw at yet.");
       const wait = BOMB_COOLDOWN - (Date.now() - myLastBomb);
       if (wait > 0) return alert(`Wait ${Math.ceil(wait / 1000)} s before the next bomb.`);
       if (!spend(bm.coins)) return;
       myLastBomb = Date.now();
-      send({ type: "chat", text: `${bm.emoji} ${bm.name} → ${to}\u2063bomb:${id}:${to}` });
+      send({ type: "chat", text: `${bm.emoji} ${bm.name} → everyone\u2063bomb:${id}:all` });
     };
     return b;
   }));
   $("marketBtn").onclick = () => {
-    const sel = $("bombTo"), cur = sel.value, names = [...people].filter((n) => n !== name).sort();
-    sel.replaceChildren(...names.map((n) => new Option(n, n)));
-    if (names.includes(cur)) sel.value = cur;
     $("marketPanel").hidden = !$("marketPanel").hidden;
   };
 
