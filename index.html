@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.17">
+<meta name="app-version" content="2026-10-30.18">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -824,7 +824,7 @@
   // "/boost <id>" (pressed again: "/unboost <id>"); every page replays the chat in order, so the latest
   // boost/unboost per person per card wins. ----
   const BOOST_RE = /^\/(un)?boost #?(\d+)$/, boosts = new Map(); // card id -> names of the people who boosted it
-  const KCOLS = [["done", "✅ Bitti"], ["doing", "🔧 Yapılıyor"], ["todo", "⏳ Yapılacak"]];
+  const KCOLS = [["todo", "⏳ Yapılacak"], ["doing", "🔧 Yapılıyor"], ["done", "✅ Bitti"]];
   const kboard = $("kboard"), kanbanBtn = $("kanbanBtn");
   let cards = [], kanbanText = null;
   function setKanban(text) {
@@ -846,7 +846,7 @@
       col.append(h, ...list.map(kanbanCard));
       return col;
     }));
-    kanbanBtn.textContent = `📋 Kanban · ✅ ${n.done} · 🔧 ${n.doing} · ⏳ ${n.todo}`;
+    kanbanBtn.textContent = `📋 Kanban · ⏳ ${n.todo} · 🔧 ${n.doing} · ✅ ${n.done}`;
   }
   function kanbanCard(c) {
     const d = document.createElement("div"), t = document.createElement("div"), meta = document.createElement("div"), by = document.createElement("span");
