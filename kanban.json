@@ -220,5 +220,17 @@
   "title": "Kişiye özel görünüm: grid düzeni (Google Meet gibi)",
   "by": "hasan",
   "status": "todo"
+ },
+ {
+  "id": 38,
+  "title": "Yazılan mesaj taslağı sayfa yenilenince kaybolmasın",
+  "by": "emo",
+  "status": "todo"
+ },
+ {
+  "id": 39,
+  "title": "Chat formu: yazı + Gönder + Resim aynı satırda, Hediye/Ses/Market alt satırda",
+  "by": "ZAhmet",
+  "status": "todo"
  }
 ]
