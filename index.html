@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.19">
+<meta name="app-version" content="2026-10-30.20">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -68,6 +68,11 @@
   @keyframes rise { to { transform: translateY(-110vh) rotate(25deg); opacity: 0; } }
   #sfxPanel { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; }
   #sfxPanel[hidden] { display: none; }
+  #marketPanel { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; }
+  #marketPanel[hidden] { display: none; }
+  .bombfx { position: fixed; inset: 0; pointer-events: none; z-index: 50; transition: opacity linear; }
+  .bombfx.smoke { background: rgba(120,120,120,.85); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+  .bombfx.flash { background: #fff; }
   .sfx { color: var(--muted); font-size: 14px; }
   .tile .modbar { position: absolute; top: .4rem; right: .4rem; display: flex; gap: .25rem; }
   .tile .modbar button { padding: .1rem .35rem; font-size: 13px; }
@@ -122,8 +127,12 @@
 </div>
 <div id="chatcol">
 <div id="log"></div>
-<form id="f"><input id="t" autocomplete="off" placeholder="Say something" autofocus><button>Send</button><button type="button" id="giftBtn">🎁 Gift</button><button type="button" id="sfxBtn">🔊 Sound</button><button type="button" id="imgBtn" title="Send an image to everyone in the call (or paste one into the message box)">🖼️ Image</button><input type="file" id="imgFile" accept="image/*" hidden></form>
+<form id="f"><input id="t" autocomplete="off" placeholder="Say something" autofocus><button>Send</button><button type="button" id="giftBtn">🎁 Gift</button><button type="button" id="sfxBtn">🔊 Sound</button><button type="button" id="marketBtn">🛒 Market</button><span id="coins" title="Your coins"></span><button type="button" id="imgBtn" title="Send an image to everyone in the call (or paste one into the message box)">🖼️ Image</button><input type="file" id="imgFile" accept="image/*" hidden></form>
 <div id="sfxPanel" hidden></div>
+<div id="marketPanel" hidden>
+  <span>Throw at</span><select id="bombTo"></select>
+  <span id="marketList"></span>
+</div>
 <div id="giftPanel" hidden>
   <span>Send to</span><select id="giftTo"><option value="everyone">everyone</option></select>
   <span id="giftList"></span>
@@ -473,11 +482,62 @@
     b.textContent = `${g.emoji} ${g.name} · ${g.coins}`;
     b.onclick = () => {
       const to = $("giftTo").value;
+      if (!spend(g.coins)) return;
       send({ type: "chat", text: `🎁 ${g.emoji} ${g.name} → ${to}\u2063gift:${id}:${to}` });
     };
     return b;
   }));
   $("giftBtn").onclick = () => { renderPeople(); $("giftPanel").hidden = !$("giftPanel").hidden; };
+
+  // ---- coins + market: balance lives in this browser only (localStorage), honor system ----
+  let coins = Number(localStorage.getItem("coins") ?? 1000);
+  const paintCoins = () => { $("coins").textContent = `🪙 ${coins}`; };
+  function spend(n) {
+    if (coins < n) { alert(`Not enough coins (${coins}).`); return false; }
+    coins -= n; localStorage.setItem("coins", coins); paintCoins(); return true;
+  }
+  paintCoins();
+  const BOMBS = {
+    smoke: { emoji: "💨", name: "Smoke bomb", coins: 100, ms: 5000 },
+    flash: { emoji: "⚡", name: "Flash bomb", coins: 150, ms: 2000 },
+  };
+  const BOMB_RE = /\u2063bomb:(\w+):(.*)$/, lastBomb = new Map(), BOMB_COOLDOWN = 10000;
+  function bombFx(kind, ms) {
+    const d = document.createElement("div");
+    d.className = "bombfx " + kind;
+    document.body.append(d);
+    requestAnimationFrame(() => requestAnimationFrame(() => { d.style.transitionDuration = ms + "ms"; d.style.opacity = "0"; }));
+    setTimeout(() => d.remove(), ms + 200);
+  }
+  function renderBomb(m, bomb, kind, to, live) {
+    add([timeEl(m.at), document.createTextNode(`${bomb.emoji} ${m.from} threw a ${bomb.name} at ${to}`)], "sfx");
+    const now = Date.now();
+    if (!live || to !== name || now - (lastBomb.get(m.from) || 0) < BOMB_COOLDOWN) return; // per-sender cooldown
+    lastBomb.set(m.from, now);
+    bombFx(kind, bomb.ms);
+  }
+  let myLastBomb = 0;
+  $("marketList").append(...Object.entries(BOMBS).map(([id, bm]) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = `${bm.emoji} ${bm.name} · ${bm.coins}`;
+    b.onclick = () => {
+      const to = $("bombTo").value;
+      if (!to) return alert("Nobody to throw at yet.");
+      const wait = BOMB_COOLDOWN - (Date.now() - myLastBomb);
+      if (wait > 0) return alert(`Wait ${Math.ceil(wait / 1000)} s before the next bomb.`);
+      if (!spend(bm.coins)) return;
+      myLastBomb = Date.now();
+      send({ type: "chat", text: `${bm.emoji} ${bm.name} → ${to}\u2063bomb:${id}:${to}` });
+    };
+    return b;
+  }));
+  $("marketBtn").onclick = () => {
+    const sel = $("bombTo"), cur = sel.value, names = [...people].filter((n) => n !== name).sort();
+    sel.replaceChildren(...names.map((n) => new Option(n, n)));
+    if (names.includes(cur)) sel.value = cur;
+    $("marketPanel").hidden = !$("marketPanel").hidden;
+  };
 
   // ---- sound effects: synthesized in the browser, sent as a chat message with a hidden marker ----
   let actx = null;
@@ -910,6 +970,8 @@
     if (IMG_RE.test(m.text)) return add([timeEl(m.at), document.createTextNode(`🖼️ ${m.from} sent an image` + (live ? "" : " (images aren't saved)"))], "sfx");
     const g = GIFT_RE.exec(m.text);
     if (g && GIFTS[g[1]]) return renderGift(m, GIFTS[g[1]], g[2], live);
+    const bb = BOMB_RE.exec(m.text);
+    if (bb && BOMBS[bb[1]]) return renderBomb(m, BOMBS[bb[1]], bb[1], bb[2], live);
     const sx = SFX_RE.exec(m.text);
     if (sx && SOUNDS[sx[1]]) return renderSfx(m, SOUNDS[sx[1]], live);
     const time = document.createElement("span");
