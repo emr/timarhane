@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.29">
+<meta name="app-version" content="2026-10-30.30">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -105,6 +105,8 @@
   #trPanel[hidden] { display: none; }
   #trPanel .bar { display: flex; gap: 6px; align-items: center; padding: 6px; border-bottom: 1px solid #ccc; }
   #trPanel .bar b { flex: 1; }
+  #trStatus, #trInterim { padding: 2px 6px; font: 12px sans-serif; color: #666; }
+  #trInterim { color: #888; font-style: italic; }
   #trLines { overflow-y: auto; padding: 6px; font: 13px/1.4 sans-serif; white-space: pre-wrap; }
   #trToggle.on { background: #c33; color: #fff; }
   #viewer img { max-width: 95vw; max-height: 95vh; }
@@ -137,7 +139,7 @@
 <body>
 <h1>wstest chat</h1>
 <div id="me"><span id="meName" title="Click to rename"></span><span id="meCoins"></span><span id="meAv"></span><span id="meDone" title="Your finished kanban cards"></span></div>
-<div id="trPanel" hidden><div class="bar"><b>📝 Transcript</b><button type="button" id="trDl">⬇️ İndir</button><button type="button" id="trClose">✖</button></div><div id="trLines"></div></div>
+<div id="trPanel" hidden><div class="bar"><b>📝 Transcript</b><button type="button" id="trDl">⬇️ İndir</button><button type="button" id="trClose">✖</button></div><div id="trStatus">⏸ durdu</div><div id="trLines"></div><div id="trInterim"></div></div>
 <div id="viewer" hidden title="Click or press Esc to close"><img alt=""></div>
 <div id="status">connecting…</div>
 <div id="leaders"></div>
@@ -1080,29 +1082,51 @@
     box.append(d);
     box.scrollTop = box.scrollHeight;
   }
+  const trStatus = (t) => { $("trStatus").textContent = t; };
+  const trInterim = (t) => { $("trInterim").textContent = t ? `${name}: ${t}` : ""; };
+  const TR_FATAL = ["not-allowed", "service-not-allowed", "audio-capture", "language-not-supported"];
+  let trErr = "";
   function trStart() {
-    if (!SR) { notice.textContent = "Transcript: Bu tarayıcı desteklemiyor, Chrome/Edge kullanın."; return; }
-    rec = new SR();
-    rec.lang = "tr-TR"; rec.continuous = true; rec.interimResults = false;
-    rec.onresult = (e) => {
+    $("trPanel").hidden = false;
+    if (!SR) { notice.textContent = "Transcript: Bu tarayıcı desteklemiyor, Chrome/Edge kullanın."; trStatus("⚠️ hata: desteklenmiyor"); return; }
+    const r = rec = new SR();
+    trErr = "";
+    r.lang = "tr-TR"; r.continuous = true; r.interimResults = true;
+    r.onstart = () => { console.info("transcript: onstart"); trErr = ""; trStatus("🎙️ dinleniyor…"); };
+    r.onresult = (e) => {
+      let interim = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
-        if (!e.results[i].isFinal) continue;
-        const text = e.results[i][0].transcript.trim();
+        const res = e.results[i], text = (res[0]?.transcript || "").trim();
+        if (!res.isFinal) { interim += text + " "; continue; }
         if (!text) continue;
-        addTranscript(name, text, Date.now());
+        try { addTranscript(name, text, Date.now()); } catch (err) { console.info("transcript: addTranscript failed", err); }
         const msg = JSON.stringify({ t: "tr", text });
         for (const p of peers.values()) if (p.dc?.readyState === "open") try { p.dc.send(msg); } catch {}
       }
+      trInterim(interim.trim());
     };
-    rec.onerror = (e) => { if (e.error === "not-allowed" || e.error === "service-not-allowed") { notice.textContent = "Transcript: mikrofon izni yok."; trStop(); } };
-    rec.onend = () => { if (rec) try { rec.start(); } catch {} }; // keeps listening while the toggle is on
-    try { rec.start(); } catch {}
+    r.onerror = (e) => {
+      console.info("transcript: onerror", e.error, e.message || "");
+      trErr = e.error || "bilinmiyor";
+      trStatus(`⚠️ hata: ${trErr}`);
+      if (TR_FATAL.includes(trErr)) { notice.textContent = `Transcript hatası: ${trErr}`; trStop(); trStatus(`⚠️ hata: ${trErr}`); }
+    };
+    r.onend = () => {
+      console.info("transcript: onend");
+      trInterim("");
+      if (rec !== r) return; // stopped, or replaced by a newer instance
+      if (!trErr) trStatus("⏸ durdu");
+      // keep listening while the toggle is on; wait a bit after an error so it can't spin
+      setTimeout(() => { if (rec === r) try { r.start(); } catch (err) { console.info("transcript: restart failed", err); trStatus(`⚠️ hata: ${err.name || err}`); } }, trErr ? 1000 : 100);
+    };
+    try { r.start(); } catch (err) { console.info("transcript: start failed", err); trStatus(`⚠️ hata: ${err.name || err}`); }
     $("trToggle").classList.add("on");
-    $("trPanel").hidden = false;
   }
   function trStop() {
     const r = rec; rec = null;
     try { r?.stop(); } catch {}
+    trInterim("");
+    trStatus("⏸ durdu");
     $("trToggle").classList.remove("on");
   }
   $("trToggle").onclick = () => (rec ? trStop() : trStart());
