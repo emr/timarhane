@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.31">
+<meta name="app-version" content="2026-10-30.32">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -71,11 +71,14 @@
   @keyframes rise { to { transform: translateY(-110vh) rotate(25deg); opacity: 0; } }
   #sfxPanel { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; }
   #sfxPanel[hidden] { display: none; }
-  #marketPanel { position: fixed; inset: 0; z-index: 40; background: var(--overlay); display: flex; align-items: center; justify-content: center; }
-  #marketPanel[hidden] { display: none; }
-  #marketBox { background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 14px; padding: 1rem 1.2rem; width: min(720px, 94vw); max-height: 88vh; overflow: auto; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
-  #marketBox .mhead { display: flex; align-items: center; gap: .6rem; margin-bottom: .6rem; }
-  #marketBox .mhead h3 { margin: 0; flex: 1; }
+  #marketPanel, #econPanel { position: fixed; inset: 0; z-index: 40; background: var(--overlay); display: flex; align-items: center; justify-content: center; }
+  #marketPanel[hidden], #econPanel[hidden] { display: none; }
+  #coins, #meCoins { cursor: pointer; }
+  #econBox { width: min(480px, 94vw) !important; line-height: 1.5; }
+  #econBox ul { margin: .2rem 0 .6rem; padding-left: 1.2rem; }
+  #marketBox, #econBox { background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 14px; padding: 1rem 1.2rem; width: min(720px, 94vw); max-height: 88vh; overflow: auto; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+  #marketBox .mhead, #econBox .mhead { display: flex; align-items: center; gap: .6rem; margin-bottom: .6rem; }
+  #marketBox .mhead h3, #econBox .mhead h3 { margin: 0; flex: 1; }
   #mCoins { color: var(--gold); font-weight: bold; font-size: 1.1rem; }
   #marketBox h4 { margin: .8rem 0 .4rem; display: flex; gap: .5rem; align-items: center; }
   .mgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: .7rem; }
@@ -184,6 +187,12 @@
     <div class="mgrid" id="marketList"></div>
     <h4>🎁 Hediyeler <select id="mGiftTo"><option value="everyone">everyone</option></select></h4>
     <div class="mgrid" id="mGiftList"></div>
+  </div>
+</div>
+<div id="econPanel" hidden>
+  <div id="econBox" role="dialog" aria-label="Ekonomi">
+    <div class="mhead"><h3>🪙 Ekonomi nasıl çalışır?</h3><button type="button" id="econClose" title="Kapat">✖</button></div>
+    <div id="econBody"></div>
   </div>
 </div>
 <div id="giftPanel" hidden>
@@ -615,24 +624,26 @@
     coins -= n; localStorage.setItem("coins", coins); paintCoins(); return true;
   }
   paintCoins();
-  // ---- earning: +5 per chat message (once per 10 s), +1%/min interest while open, +200 per finished kanban card,
-  // /motherlode +500. All per browser in localStorage, honor system. ----
+  // ---- earning: per chat message (rate limited), interest while open, per finished kanban card, /motherlode.
+  // All per browser in localStorage, honor system. Tune the numbers here (the 🪙 help popup reads them too). ----
+  const MSG_EARN = 15, MSG_EARN_GAP = 5000;                       // +15 per real message, at most once per 5 s
+  const INTEREST_RATE = 0.02, INTEREST_MIN = 2, INTEREST_GAP = 30000; // +2% (at least +2) every 30 s
+  const CARD_EARN = 500, MOTHERLODE = 500;                        // per finished kanban card of yours; /motherlode
   function earn(n, why) {
     coins = Number(localStorage.getItem("coins") ?? coins) + n; // re-read: another tab may have changed it
     localStorage.setItem("coins", coins); paintCoins();
     add([document.createTextNode(`+${n} 🪙 ${why}`)], "sys");
   }
-  const MSG_EARN_GAP = 10000, INTEREST_GAP = 60000;
   function earnForMessage(now = Date.now()) {
     if (now - Number(localStorage.getItem("coinMsgAt") || 0) < MSG_EARN_GAP) return false;
-    localStorage.setItem("coinMsgAt", now); earn(5, "mesaj"); return true;
+    localStorage.setItem("coinMsgAt", now); earn(MSG_EARN, "mesaj"); return true;
   }
   function interestTick(now = Date.now()) {
     const last = Number(localStorage.getItem("coinInterestAt") || 0);
     if (!last) return localStorage.setItem("coinInterestAt", now);
     if (now - last < INTEREST_GAP) return;
     localStorage.setItem("coinInterestAt", now); // one payment per tick, also after a long pause or reload
-    earn(Math.max(1, Math.floor(Number(localStorage.getItem("coins") ?? coins) * 0.01)), "faiz");
+    earn(Math.max(INTEREST_MIN, Math.floor(Number(localStorage.getItem("coins") ?? coins) * INTEREST_RATE)), "faiz");
   }
   interestTick(); setInterval(interestTick, 5000);
   function payDoneCards(list) {
@@ -640,7 +651,7 @@
     for (const c of list) {
       if (c.status !== "done" || paid.has(c.id)) continue;
       paid.add(c.id);
-      if (raw && c.by === name) earn(200, `iş tamamlandı: #${c.id}`); // first load ever: just mark them paid
+      if (raw && c.by === name) earn(CARD_EARN, `iş tamamlandı: #${c.id}`); // first load ever: just mark them paid
     }
     localStorage.setItem("coinPaidCards", JSON.stringify([...paid]));
   }
@@ -719,6 +730,26 @@
   $("marketPanel").addEventListener("click", (e) => { if (e.target === $("marketPanel")) closeMarket(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("marketPanel").hidden) closeMarket(); });
   paintCoins();
+  // ---- 🪙 help popup: click the balance (form row or top-right box) ----
+  const closeEcon = () => { $("econPanel").hidden = true; };
+  const openEcon = () => {
+    const li = (t) => `<li>${t}</li>`, sec = (s) => `${Math.round(s / 1000)} sn`;
+    $("econBody").innerHTML = `<p>Bakiyen: <b style="color:var(--gold)">🪙 ${coins}</b> (sadece bu tarayıcıda saklanır)</p>
+      <h4>Kazanma</h4><ul>${[
+        `💬 Mesaj yazınca <b>+${MSG_EARN}</b> (en fazla ${sec(MSG_EARN_GAP)}'de bir; / komutları sayılmaz)`,
+        `📈 Sayfa açıkken her ${sec(INTEREST_GAP)}'de <b>%${INTEREST_RATE * 100} faiz</b> (en az +${INTEREST_MIN})`,
+        `✅ Senin kanban kartın tamamlanınca <b>+${CARD_EARN}</b>`,
+        `⛏️ <code>/motherlode</code> yazınca <b>+${MOTHERLODE}</b>`].map(li).join("")}</ul>
+      <h4>Harcama (🛒 Market)</h4><ul>${[
+        `💣 Bombalar: ${Object.values(BOMBS).map((b) => `${b.emoji} ${b.name} ${b.coins}`).join(", ")}`,
+        `🎁 Hediyeler: ${Object.values(GIFTS).map((g) => `${g.emoji} ${g.name} ${g.coins}`).join(", ")}`].map(li).join("")}</ul>`;
+    $("econPanel").hidden = false;
+  };
+  $("coins").onclick = openEcon; $("meCoins").onclick = openEcon;
+  $("coins").title = $("meCoins").title = "Ekonomi nasıl çalışır?";
+  $("econClose").onclick = closeEcon;
+  $("econPanel").addEventListener("click", (e) => { if (e.target === $("econPanel")) closeEcon(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("econPanel").hidden) closeEcon(); });
 
   // ---- sound effects: synthesized in the browser, sent as a chat message with a hidden marker ----
   let actx = null;
@@ -1273,7 +1304,7 @@
     e.preventDefault();
     const t = $("t"), rename = /^\/name\s+(.+)$/.exec(t.value.trim());
     if (rename) setName(rename[1]);
-    else if (t.value.trim() === "/motherlode") earn(500, "motherlode");
+    else if (t.value.trim() === "/motherlode") earn(MOTHERLODE, "motherlode");
     else if (t.value.trim()) {
       send({ type: "chat", text: t.value });
       if (!t.value.trim().startsWith("/") && !t.value.includes("\u2063")) earnForMessage();
