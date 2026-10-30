@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.43">
+<meta name="app-version" content="2026-10-30.44">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -173,6 +173,38 @@
   @keyframes metinFloat { to { transform: translateY(-50px); opacity: 0; } }
   @keyframes metinSpark { to { transform: translate(var(--dx), var(--dy)); opacity: 0; } }
   /* ===== end Metin stone (kanban #59) ===== */
+  /* ---- Blackjack (kanban #60): CSS ---- */
+  #bjPanel { position: fixed; inset: 0; z-index: 41; background: var(--overlay); display: flex; align-items: center; justify-content: center; }
+  #bjPanel[hidden] { display: none; }
+  #bjBox { background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 14px; padding: 1rem 1.2rem; width: min(640px, 94vw); max-height: 88vh; overflow: auto; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+  #bjBox .bjhead { display: flex; align-items: center; gap: .6rem; margin-bottom: .4rem; }
+  #bjBox .bjhead h3 { margin: 0; flex: 1; }
+  #bjBox .bjinfo { color: var(--muted); font-size: 13px; min-height: 1.3em; }
+  #bjBox .bjrow { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; padding: .4rem .6rem; border: 1px solid var(--border); border-radius: 10px; margin: .3rem 0; background: var(--input); }
+  #bjBox .bjrow.bjdeal { border-color: var(--gold); }
+  #bjBox .bjrow.bjturn { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  #bjBox .bjname { font-weight: 600; min-width: 6em; }
+  #bjBox .bjc { display: inline-block; padding: .1rem .35rem; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); font-family: ui-monospace, monospace; margin-right: .2rem; }
+  #bjBox .bjc.bjred { color: var(--red); }
+  #bjBox .bjst { margin-left: auto; font-size: 13px; color: var(--muted); }
+  #bjBox .bjst.bjwin { color: var(--green); }
+  #bjBox .bjst.bjlose { color: var(--red); }
+  #bjBox .bjctl { display: flex; gap: .4rem; flex-wrap: wrap; justify-content: center; align-items: center; margin-top: .6rem; }
+  #bjBox button { width: auto; }
+  /* ---- end Blackjack CSS ---- */
+  /* ---- Jackpot (kanban #61): CSS ---- */
+  #jpCard { grid-column: 1 / -1; }
+  #jpWrap { position: relative; width: 180px; height: 180px; margin: .5rem auto .2rem; }
+  #jpWheel { width: 100%; height: 100%; border-radius: 50%; border: 4px solid var(--gold); box-sizing: border-box; background: var(--btn); box-shadow: 0 0 18px color-mix(in srgb, var(--gold) 35%, transparent); }
+  #jpPtr { position: absolute; top: -16px; left: 50%; transform: translateX(-50%); z-index: 1; color: var(--gold); font-size: 24px; line-height: 1; text-shadow: 0 1px 3px #000; }
+  #jpHub { position: absolute; inset: 34%; border-radius: 50%; background: var(--bg); border: 2px solid var(--gold); display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; color: var(--gold); text-align: center; }
+  #jpLegend { display: flex; flex-wrap: wrap; gap: .2rem .8rem; justify-content: center; font-size: 13px; font-weight: 600; }
+  #jpStatus { font-size: 14px; min-height: 1.4em; }
+  #jpStatus.jpWin { color: var(--gold); font-weight: 700; animation: pop .5s ease-out; }
+  #jpToast { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 45; display: flex; gap: .5rem; align-items: center; background: var(--bg); color: var(--fg); border: 1px solid var(--gold); border-radius: 10px; padding: .4rem .7rem; box-shadow: 0 4px 16px rgba(0,0,0,.45); animation: pop .4s ease-out; }
+  #jpToast[hidden] { display: none; }
+  #jpToast button { padding: .25rem .6rem; }
+  /* ---- end Jackpot CSS ---- */
 </style>
 <!-- ===== MSN theme + theme picker (kanban #57): CSS. The JS block is at the end of <body>. ===== -->
 <script>try { const t = localStorage.getItem("uiTheme"); if (t === "msn" || t === "msn-dark") document.documentElement.classList.add("msn"); if (t === "msn-dark") document.documentElement.classList.add("msn-dark"); } catch {} /* before first paint: no flash */</script>
@@ -1790,6 +1822,430 @@
     if (slot !== metinSlot) { metinSlot = slot; metinSpawn(slot * METIN_EVERY); }
   }, 2000);
   // ===== end Metin stone (kanban #59) =====
+  // ---- Blackjack (kanban #60): JS ----
+  // One shared table over the call data channels ({t:"bj"} JSON on the "img" channel). The host (first to
+  // open it, or whoever clicks "Masayı kur") owns the 6-deck shoe and the dealer and broadcasts the whole
+  // table after every change; others only send intents (join/bet/hit/stand/leave). Coins stay per browser:
+  // the bet is spent when placed and the payout earned when the host announces results. If the table goes
+  // away mid-round (host left, page reloaded), the open bet is refunded.
+  const BJ_BETS = [10, 50, 100], BJ_BET_MS = 15000, BJ_TURN_MS = 20000, BJ_DONE_MS = 6000, BJ_MAX = 7, BJ_HIDDEN = "🂠";
+  let bjS = null, bjHost = null, bjEnd = 0, bjTimer = null, bjProbe = null, bjShoe = [], bjDealer = [], bjWant = false, bjJoinAsked = "", bjNote = "";
+  let bjMine = JSON.parse(localStorage.getItem("bjMine") || "null"); // my open bet {tid, round, amt}
+  const bjSaveMine = (m) => { bjMine = m; m ? localStorage.setItem("bjMine", JSON.stringify(m)) : localStorage.removeItem("bjMine"); };
+  function bjRefund() { if (bjMine) { const a = bjMine.amt; bjSaveMine(null); earn(a, "blackjack iade"); } }
+  if (bjMine) setTimeout(bjRefund); // reloaded with an open bet: that round can't be followed any more
+  // cards and hand values (the shoe and the dealer's hole card live only on the host)
+  function bjNewShoe() {
+    const s = [];
+    for (let d = 0; d < 6; d++) for (const su of "♠♥♦♣") for (const r of ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"]) s.push(r + su);
+    for (let i = s.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [s[i], s[j]] = [s[j], s[i]]; }
+    return s;
+  }
+  const bjDraw = () => { if (bjShoe.length < 52) bjShoe = bjNewShoe(); return bjShoe.pop(); };
+  function bjVal(h) {
+    let t = 0, a = 0;
+    for (const c of h) { if (c === BJ_HIDDEN) continue; const r = c.slice(0, -1); t += r === "A" ? 11 : ["J", "Q", "K", "10"].includes(r) ? 10 : Number(r); if (r === "A") a++; }
+    while (t > 21 && a) { t -= 10; a--; }
+    return t;
+  }
+  const bjIsBJ = (h) => h.length === 2 && bjVal(h) === 21;
+  const bjOlder = (a, b) => a.created < b.created || (a.created === b.created && a.host < b.host);
+  const bjOpenPeers = () => [...peers.values()].filter((p) => p.dc?.readyState === "open");
+  function bjSendAll(o) { const s = JSON.stringify(o); for (const p of bjOpenPeers()) try { p.dc.send(s); } catch {} }
+  function bjAct(o) { // an intent from me: handled locally when I'm the host, else sent to the host
+    if (bjHost) return bjIntent(name, o);
+    const h = bjS && bjOpenPeers().find((p) => p.name === bjS.host);
+    if (h) try { h.dc.send(JSON.stringify({ t: "bj", ...o })); } catch {}
+  }
+  // ---- host side ----
+  function bjView() {
+    const { end, ...H } = bjHost;
+    return { ...H, players: H.players.map((p) => ({ ...p, hand: [...p.hand] })), left: end ? Math.max(0, end - Date.now()) : 0,
+      dealer: H.phase === "bet" ? [] : H.phase === "play" ? [bjDealer[0], BJ_HIDDEN] : [...bjDealer] };
+  }
+  function bjBroadcast() { const v = bjView(); bjSendAll({ t: "bj", a: "state", s: v }); bjApply(v); }
+  function bjArm(ms, fn) {
+    const H = bjHost;
+    clearTimeout(bjTimer); H.end = ms ? Date.now() + ms : 0;
+    if (ms) bjTimer = setTimeout(() => { if (bjHost === H) fn(); }, ms);
+  }
+  function bjCreate() {
+    clearTimeout(bjTimer); clearTimeout(bjProbe);
+    bjRefund();
+    const now = Date.now();
+    bjHost = { tid: `${now}:${name}`, created: now, host: name, round: 1, phase: "bet", players: [], turn: -1, msg: "Bahisler açık", end: 0 };
+    bjShoe = bjNewShoe(); bjDealer = []; bjNote = "";
+    if (bjWant) bjSeat(name);
+    bjBroadcast();
+  }
+  function bjSeat(n) {
+    const H = bjHost;
+    if (!H.players.some((p) => p.n === n) && H.players.length < BJ_MAX) H.players.push({ n, bet: 0, hand: [], st: "", res: "", pay: 0 });
+  }
+  function bjIntent(from, m) {
+    const H = bjHost, p = H.players.find((x) => x.n === from);
+    if (m.a === "join") bjSeat(from);
+    else if (m.a === "leave") { if (p && (!p.bet || H.phase === "done")) H.players.splice(H.players.indexOf(p), 1); }
+    else if (m.a === "bet") {
+      if (H.phase !== "bet" || !p || p.bet || !BJ_BETS.includes(m.amt)) return bjBroadcast(); // a refused bet comes back as a refund
+      p.bet = m.amt; H.msg = `${from} ${m.amt} 🪙 koydu`;
+      if (H.players.every((x) => x.bet)) return bjDeal();
+      if (!H.end) bjArm(BJ_BET_MS, bjDeal);
+    } else if (m.a === "hit" || m.a === "stand") {
+      if (H.phase !== "play" || !p || H.players[H.turn] !== p) return;
+      if (m.a === "stand") { p.st = "stand"; return bjNext(); }
+      p.hand.push(bjDraw());
+      const v = bjVal(p.hand);
+      if (v >= 21) { p.st = v > 21 ? "bust" : "stand"; return bjNext(); }
+      bjArm(BJ_TURN_MS, bjIdle);
+    } else return;
+    bjBroadcast();
+  }
+  function bjDeal() {
+    const H = bjHost;
+    if (!H.players.some((p) => p.bet)) { bjArm(0); H.msg = "Bahis bekleniyor"; return bjBroadcast(); }
+    bjDealer = [bjDraw(), bjDraw()];
+    for (const p of H.players) { p.hand = p.bet ? [bjDraw(), bjDraw()] : []; p.st = p.bet ? (bjIsBJ(p.hand) ? "bj" : "play") : ""; }
+    if (bjIsBJ(bjDealer)) return bjSettle();
+    H.phase = "play"; H.turn = -1; bjNext();
+  }
+  function bjIdle() { const p = bjHost.players[bjHost.turn]; if (p) p.st = "stand"; bjNext(); } // idle for 20 s: skipped (stands)
+  function bjNext() {
+    const H = bjHost;
+    H.turn = H.players.findIndex((p, i) => i > H.turn && p.st === "play");
+    if (H.turn < 0) return bjDealerPlay();
+    H.msg = `Sıra: ${H.players[H.turn].n}`;
+    bjArm(BJ_TURN_MS, bjIdle); bjBroadcast();
+  }
+  function bjDealerPlay() {
+    const H = bjHost, need = H.players.some((p) => p.st === "stand");
+    H.phase = "dealer"; H.turn = -1; H.msg = "Krupiye oynuyor"; bjArm(0);
+    const step = () => {
+      bjBroadcast();
+      if (need && bjVal(bjDealer) < 17) bjTimer = setTimeout(() => { if (bjHost !== H) return; bjDealer.push(bjDraw()); step(); }, 700);
+      else bjTimer = setTimeout(() => { if (bjHost === H) bjSettle(); }, 700);
+    };
+    step();
+  }
+  function bjSettle() {
+    const H = bjHost, d = bjVal(bjDealer), dbj = bjIsBJ(bjDealer);
+    H.phase = "done"; H.turn = -1;
+    for (const p of H.players) {
+      if (!p.bet) continue;
+      const v = bjVal(p.hand);
+      p.res = p.st === "bust" ? "lose" : p.st === "bj" ? (dbj ? "push" : "bj") : dbj ? "lose" : d > 21 || v > d ? "win" : v === d ? "push" : "lose";
+      p.pay = { bj: p.bet * 2.5, win: p.bet * 2, push: p.bet, lose: 0 }[p.res];
+    }
+    H.msg = dbj ? "Krupiye blackjack yaptı" : d > 21 ? `Krupiye battı (${d})` : `Krupiye ${d}`;
+    bjArm(BJ_DONE_MS, bjNewRound); bjBroadcast();
+  }
+  function bjNewRound() {
+    const H = bjHost;
+    H.round++; H.phase = "bet"; H.turn = -1; H.msg = "Bahisler açık"; bjDealer = [];
+    for (const p of H.players) Object.assign(p, { bet: 0, hand: [], st: "", res: "", pay: 0 });
+    bjArm(0); bjBroadcast();
+  }
+  // ---- every client (the host too): follow the table and settle my own coins ----
+  function bjApply(v) {
+    if (bjMine && bjMine.tid !== v.tid) bjRefund();
+    bjS = v; bjEnd = v.left ? Date.now() + v.left : 0;
+    const me = v.players.find((p) => p.n === name);
+    if (bjMine && v.round > bjMine.round) bjRefund();
+    else if (bjMine && v.round === bjMine.round && v.phase !== "bet") {
+      if (!me || me.bet !== bjMine.amt) bjRefund();
+      else if (v.phase === "done") {
+        bjSaveMine(null);
+        if (me.pay) earn(me.pay, "blackjack");
+        const net = me.pay - me.bet;
+        if (net >= GAME_ANNOUNCE) send({ type: "chat", text: `🃏 ${name} blackjack masasında ${me.res === "bj" ? "blackjack yaptı" : "kazandı"}, +${net} 🪙⁣game` });
+      }
+    }
+    if (bjWant && !me && !bjHost && v.players.length < BJ_MAX && bjJoinAsked !== v.tid + v.round) { bjJoinAsked = v.tid + v.round; bjAct({ a: "join" }); }
+    bjRender();
+  }
+  function bjRecv(peer, m) {
+    if (m.a === "state") {
+      const v = m.s;
+      if (!v?.tid || peer.name !== v.host) return; // only a host speaks for its table
+      if (bjHost) {
+        if (v.tid === bjHost.tid) return;
+        if (!bjOlder(v, bjHost)) { try { peer.dc.send(JSON.stringify({ t: "bj", a: "state", s: bjView() })); } catch {} return; }
+        clearTimeout(bjTimer); bjHost = null; // two tables at once: the older one wins
+      } else if (bjS && v.tid !== bjS.tid && !bjOlder(v, bjS) && bjOpenPeers().some((p) => p.name === bjS.host)) return;
+      clearTimeout(bjProbe); bjNote = "";
+      bjApply(v);
+    } else if (bjHost) {
+      if (m.a === "sync?") { try { peer.dc.send(JSON.stringify({ t: "bj", a: "state", s: bjView() })); } catch {} }
+      else bjIntent(peer.name, m);
+    }
+  }
+  // Ride on the existing per-peer data channel without touching its code: wrap wireImages.
+  const bjWireImages0 = wireImages;
+  wireImages = function (peer, dc) {
+    bjWireImages0(peer, dc);
+    dc.addEventListener("message", (e) => {
+      if (typeof e.data !== "string" || mod.kick.has(peer.name)) return;
+      let m; try { m = JSON.parse(e.data); } catch { return; }
+      if (m?.t === "bj") bjRecv(peer, m);
+    });
+    const hello = () => { if (bjHost) try { dc.send(JSON.stringify({ t: "bj", a: "state", s: bjView() })); } catch {} };
+    if (dc.readyState === "open") hello(); else dc.addEventListener("open", hello);
+  };
+  // People leaving are noticed by polling the open channels (removePeer closes them without events).
+  setInterval(() => {
+    const on = new Set(bjOpenPeers().map((p) => p.name));
+    if (bjHost) {
+      const H = bjHost;
+      let ch = false;
+      for (const p of [...H.players]) {
+        if (p.n === name || on.has(p.n)) continue;
+        if (H.phase === "bet" || H.phase === "done") { H.players.splice(H.players.indexOf(p), 1); ch = true; }
+        else if (p.st === "play") { p.st = "stand"; if (H.players[H.turn] === p) bjNext(); else ch = true; }
+      }
+      if (ch) bjBroadcast();
+    } else if (bjS && !on.has(bjS.host)) {
+      bjRefund(); bjS = null; bjNote = "Kurucu ayrıldı, masa kapandı."; bjRender();
+    }
+    if (bjEnd) bjRender();
+  }, 1000);
+  // ---- UI ----
+  const bjPanel = document.createElement("div");
+  bjPanel.id = "bjPanel"; bjPanel.hidden = true;
+  bjPanel.innerHTML = `<div id="bjBox" role="dialog" aria-label="Blackjack"><div class="bjhead"><h3>🃏 Blackjack</h3><span id="bjCoins"></span><button type="button" id="bjClose" title="Kapat">✖</button></div><div class="bjinfo" id="bjInfo"></div><div id="bjTable"></div><div class="bjctl" id="bjCtl"></div></div>`;
+  document.body.append(bjPanel);
+  const bjEl = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls || "", textContent: text ?? "" });
+  function bjBtn(text, fn) { const b = bjEl("button", "", text); b.type = "button"; b.onclick = fn; return b; }
+  function bjRow(label, color, hand, st, cls, stCls) {
+    const r = bjEl("div", "bjrow " + cls), n = bjEl("span", "bjname", label);
+    if (color) n.style.color = color;
+    r.append(n, ...hand.map((c) => bjEl("span", "bjc" + (/[♥♦]/.test(c) ? " bjred" : ""), c)));
+    if (hand.length) r.append(bjEl("span", "", `(${bjVal(hand)})`));
+    r.append(bjEl("span", "bjst " + (stCls || ""), st));
+    return r;
+  }
+  function bjRender() {
+    if (bjPanel.hidden) return;
+    $("bjCoins").textContent = `🪙 ${coins}`;
+    const S = bjS, ctl = $("bjCtl"), tab = $("bjTable");
+    ctl.replaceChildren(); tab.replaceChildren();
+    if (!S) {
+      $("bjInfo").textContent = `${bjNote} Açık masa yok.${bjOpenPeers().length ? "" : " Başkalarıyla oynamak için aramada olmalısın."}`.trim();
+      ctl.append(bjBtn("Masayı kur", () => { bjWant = true; bjCreate(); }));
+      return;
+    }
+    const left = bjEnd ? Math.max(0, Math.ceil((bjEnd - Date.now()) / 1000)) : 0;
+    $("bjInfo").textContent = `Kurucu: ${S.host} · El ${S.round} · ${S.msg}${left ? ` · ⏱ ${left} sn` : ""}`;
+    const dv = bjVal(S.dealer);
+    tab.append(bjRow("Krupiye", "", S.dealer, S.phase === "done" || S.phase === "dealer" ? (dv > 21 ? "battı 💥" : bjIsBJ(S.dealer) ? "Blackjack!" : "") : "", "bjdeal"));
+    const me = S.players.find((p) => p.n === name);
+    S.players.forEach((p, i) => {
+      const done = S.phase === "done" && p.bet, net = p.pay - p.bet;
+      const st = done ? { bj: `Blackjack! +${net}`, win: `Kazandı +${net}`, push: "Berabere", lose: `Kaybetti -${p.bet}` }[p.res]
+        : [p.bet ? `🪙 ${p.bet}` : S.phase === "bet" ? "bahis yok" : "izliyor", { stand: "kaldı", bust: "battı 💥", bj: "Blackjack!" }[p.st]].filter(Boolean).join(" · ");
+      tab.append(bjRow(p.n + (p.n === S.host ? " 👑" : ""), nameColor(p.n), p.hand, st, i === S.turn ? "bjturn" : "",
+        done ? (p.res === "win" || p.res === "bj" ? "bjwin" : p.res === "lose" ? "bjlose" : "") : ""));
+    });
+    if (!me) { ctl.append(S.players.length < BJ_MAX ? bjBtn("Masaya otur", () => { bjWant = true; bjJoinAsked = ""; bjAct({ a: "join" }); }) : bjEl("span", "", "Masa dolu")); return; }
+    if (S.phase === "bet" && !me.bet && !bjMine) {
+      ctl.append(bjEl("span", "", "Bahis:"), ...BJ_BETS.map((n) => { const b = bjBtn(`${n} 🪙`, () => bjBet(n)); b.disabled = coins < n; return b; }));
+    }
+    if (S.phase === "play" && S.players[S.turn] === me) ctl.append(bjBtn("Kart çek", () => bjAct({ a: "hit" })), bjBtn("Dur", () => bjAct({ a: "stand" })));
+    if (!me.bet || S.phase === "done") ctl.append(bjBtn("Masadan kalk", () => { bjWant = false; bjAct({ a: "leave" }); }));
+  }
+  function bjBet(n) {
+    if (!bjS || bjS.phase !== "bet" || bjMine || !spend(n)) return;
+    bjSaveMine({ tid: bjS.tid, round: bjS.round, amt: n });
+    bjAct({ a: "bet", amt: n });
+    bjRender();
+  }
+  function bjOpen() {
+    $("gamePanel").hidden = true; bjPanel.hidden = false; bjWant = true; bjJoinAsked = "";
+    if (bjHost) { bjSeat(name); bjBroadcast(); }
+    else if (bjS) bjAct({ a: "join" });
+    else { // no table known: ask around, become the host if nobody answers
+      bjSendAll({ t: "bj", a: "sync?" });
+      clearTimeout(bjProbe);
+      bjProbe = setTimeout(() => { if (!bjS && !bjHost && !bjPanel.hidden) bjCreate(); }, 800);
+    }
+    bjRender();
+  }
+  const bjClose = () => { bjPanel.hidden = true; };
+  $("bjClose").onclick = bjClose;
+  bjPanel.addEventListener("click", (e) => { if (e.target === bjPanel) bjClose(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !bjPanel.hidden) bjClose(); });
+  { // entry in the 🎮 Oyunlar popup
+    const c = bjEl("div", "mcard");
+    c.append(bjEl("div", "pic", "🃏"), bjEl("div", "", "Blackjack"), bjEl("div", "price", "çok oyunculu · BJ 3:2"), bjBtn("Masaya otur", bjOpen));
+    $("gameList").append(c);
+  }
+  // ---- end Blackjack JS ----
+  // ---- Jackpot (kanban #61): JS ----
+  // A shared pot. Anyone starts a round and becomes its host (the authority). For ~30 s players deposit coins
+  // (spent here with spend()); deposits go to the host and the host broadcasts the state over the call data
+  // channels as {t:"jp"}. Chance = deposit / pot. At the end the host draws, everyone sees the same wheel spin,
+  // and the winner's own client adds the pot with earn(). If the host vanishes, each client refunds itself.
+  const JP_MS = 30000, JP_SPIN = 4500, JP_AMOUNTS = [10, 50, 100, 500], JP_ANN_RE = /​⁣game$/;
+  let jp = null; // current round: { id, host, end, deps: [[name, coins]], seen, done, win, spinning }
+  const jpMine = new Map(); // round id -> coins I put in (for refunds)
+  const jpPot = (deps) => deps.reduce((s, [, n]) => s + n, 0);
+  const jpPct = (n, pot) => `%${(pot ? (n / pot) * 100 : 0).toFixed(1)}`;
+  const jpPeerOpen = (who) => [...peers.values()].some((p) => p.name === who && p.dc?.readyState === "open");
+  const jpClean = (d) => (Array.isArray(d) ? d : []).filter((x) => Array.isArray(x) && typeof x[0] === "string" && Number(x[1]) > 0).map(([w, n]) => [w.slice(0, 24), Math.floor(n)]);
+  function jpSend(o, to) {
+    const msg = JSON.stringify({ t: "jp", ...o });
+    for (const p of peers.values()) if (p.dc?.readyState === "open" && (!to || p.name === to)) try { p.dc.send(msg); } catch {}
+  }
+  // ui: a wide card in the 🎮 Oyunlar popup, plus a small "join" toast when someone opens a round
+  const jpCard = document.createElement("div");
+  jpCard.className = "mcard"; jpCard.id = "jpCard";
+  jpCard.innerHTML = `<div class="pic">💰</div><div>Jackpot</div><div class="price">herkes yatırır · şansın = yatırdığın / pot · kazanan potun hepsini alır</div>
+    <div id="jpWrap"><div id="jpPtr">▼</div><div id="jpWheel"></div><div id="jpHub"></div></div>
+    <div id="jpLegend"></div><div id="jpStatus"></div>
+    <div class="gopts"><button type="button" id="jpStart">🎡 Tur başlat</button>${JP_AMOUNTS.map((n) => `<button type="button" data-jp="${n}">+${n} 🪙</button>`).join("")}</div>`;
+  $("gameList").append(jpCard);
+  const jpToast = document.createElement("div");
+  jpToast.id = "jpToast"; jpToast.hidden = true;
+  jpToast.innerHTML = `<span></span><button type="button" id="jpJoin">Katıl</button><button type="button" id="jpToastX" title="Kapat">✖</button>`;
+  document.body.append(jpToast);
+  function jpOpen() {
+    jpToast.hidden = true; paintCoins(); $("gamePanel").hidden = false;
+    jpCard.scrollIntoView({ block: "center" });
+  }
+  function jpPrompt(host) {
+    if (host === name || !$("gamePanel").hidden) return;
+    jpToast.querySelector("span").textContent = `💰 ${host} Jackpot turu açtı!`;
+    jpToast.hidden = false;
+    setTimeout(() => { jpToast.hidden = true; }, JP_MS);
+  }
+  $("jpJoin").onclick = jpOpen;
+  $("jpToastX").onclick = () => { jpToast.hidden = true; };
+  function jpWheel(deps) {
+    const pot = jpPot(deps);
+    let a = 0;
+    $("jpWheel").style.background = pot ? `conic-gradient(${deps.map(([who, n]) => { const s = a; a += (n / pot) * 360; return `${nameColor(who)} ${s}deg ${a}deg`; }).join(", ")})` : "";
+    $("jpHub").textContent = `${pot} 🪙`;
+    $("jpLegend").replaceChildren(...deps.map(([who, n]) => {
+      const s = document.createElement("span");
+      s.style.color = nameColor(who); s.textContent = `${who} ${n} 🪙 · ${jpPct(n, pot)}`;
+      return s;
+    }));
+  }
+  function jpResetWheel() { const w = $("jpWheel"); w.style.transition = "none"; w.style.transform = ""; }
+  function jpPaint() {
+    const live = !!jp && !jp.done, left = live ? Math.max(0, Math.ceil((jp.end - Date.now()) / 1000)) : 0;
+    const deps = jp?.deps || [], pot = jpPot(deps), mine = (jp && jpMine.get(jp.id)) || 0, st = $("jpStatus");
+    $("jpStart").hidden = live || !!jp?.spinning;
+    jpCard.querySelectorAll("[data-jp]").forEach((b) => { b.hidden = !live; b.disabled = !live || left <= 0 || coins < Number(b.dataset.jp); });
+    st.classList.toggle("jpWin", !!jp?.win && !jp.spinning);
+    if (!jp) st.textContent = "Aktif tur yok. Başlat, 30 sn içinde herkes katılsın.";
+    else if (live) st.textContent = `⏳ ${left} sn · host: ${jp.host}` + (mine ? ` · senin ${mine} 🪙 (${jpPct(deps.find((d) => d[0] === name)?.[1] || 0, pot)})` : "");
+    else if (jp.spinning) st.textContent = "🎡 Çark dönüyor…";
+    else if (jp.win) st.textContent = `🏆 ${jp.win.winner} kazandı: +${jp.win.pot} 🪙 (${jpPct(jp.deps.find((d) => d[0] === jp.win.winner)?.[1] || 0, jp.win.pot)})`;
+    if (!jp?.spinning) jpWheel(deps);
+  }
+  const jpState = () => ({ a: "state", id: jp.id, host: jp.host, left: jp.end - Date.now(), deps: jp.deps });
+  function jpAdd(who, n) { const e = jp.deps.find((d) => d[0] === who); if (e) e[1] += n; else jp.deps.push([who, n]); }
+  function jpRefund(id, why) { const n = jpMine.get(id); if (n) { jpMine.delete(id); earn(n, why); } }
+  function jpStartRound() {
+    if (jp && !jp.done) return;
+    jp = { id: Date.now() + Math.random(), host: name, end: Date.now() + JP_MS, deps: [], seen: Date.now() };
+    jpResetWheel();
+    send({ type: "chat", text: `💰 ${name} Jackpot turu açtı! 30 sn içinde 🎮 Oyunlar → 💰 Jackpot'tan katıl​⁣game` });
+    jpSend(jpState()); jpPaint();
+  }
+  function jpDeposit(n) {
+    if (!jp || jp.done || Date.now() >= jp.end) return;
+    if (jp.host !== name && !jpPeerOpen(jp.host)) return alert("Host'a bağlantı yok.");
+    if (!spend(n)) return;
+    jpMine.set(jp.id, (jpMine.get(jp.id) || 0) + n);
+    if (jp.host === name) { jpAdd(name, n); jpSend(jpState()); } else jpSend({ a: "dep", id: jp.id, n }, jp.host);
+    jpPaint();
+  }
+  function jpDraw() { // host only
+    jp.done = true;
+    const deps = jp.deps, pot = jpPot(deps);
+    if (!pot) { jpSend({ a: "cancel", id: jp.id, host: name }); jp = null; jpPaint(); return; }
+    const r = Math.random() * pot;
+    let x = r;
+    const winner = (deps.find(([, n]) => (x -= n) < 0) || deps.at(-1))[0];
+    const m = { a: "win", id: jp.id, host: name, deps, pot, winner, r };
+    jpSend(m); jpWin(m);
+    const pct = jpPct(deps.find((d) => d[0] === winner)[1], pot);
+    setTimeout(() => send({ type: "chat", text: `💰 ${winner} Jackpot'u kazandı: +${pot} 🪙 (şans ${pct}, ${deps.length} oyuncu)⁣game` }), JP_SPIN);
+  }
+  function jpWin(m) { // everyone, the host included
+    const mine = jpMine.get(m.id) || 0, counted = m.deps.find((d) => d[0] === name)?.[1] || 0;
+    jpMine.delete(m.id);
+    if (mine > counted) earn(mine - counted, "jackpot iade (geç kaldı)"); // deposit reached the host after the draw
+    if (m.winner === name && counted > 0) earn(m.pot, "jackpot 💰");
+    if (counted > 0 && $("gamePanel").hidden) jpOpen();
+    jp = { id: m.id, host: m.host, end: 0, deps: m.deps, done: true, win: m, spinning: true };
+    jpToast.hidden = true;
+    jpWheel(m.deps);
+    const w = $("jpWheel");
+    jpResetWheel(); void w.offsetWidth;
+    w.style.transition = `transform ${JP_SPIN - 500}ms cubic-bezier(.12,.8,.2,1)`;
+    w.style.transform = `rotate(${360 * 6 - (m.r / m.pot) * 360}deg)`;
+    jpPaint();
+    setTimeout(() => { if (jp?.win === m) { jp.spinning = false; jpPaint(); } }, JP_SPIN - 400);
+  }
+  function jpRecv(peer, m) {
+    const from = peer.name;
+    if (m.a === "dep") { // host: a player's deposit (already spent on their side)
+      const n = Number(m.n);
+      if (jp && !jp.done && jp.host === name && m.id === jp.id && Number.isInteger(n) && n > 0 && n <= 1e7) { jpAdd(from, n); jpSend(jpState()); jpPaint(); }
+      return;
+    }
+    if (m.host !== from || typeof m.id !== "number") return; // only a round's host speaks for it
+    if (m.a === "state") {
+      if (jp?.id === m.id && jp.done) return;
+      if (jp && !jp.done && jp.id !== m.id) { // two rounds at once: the older one wins
+        if (m.id > jp.id) return;
+        if (jp.host === name) { jpSend({ a: "cancel", id: jp.id, host: name }); jpRefund(jp.id, "jackpot iptal, iade"); }
+      }
+      const isNew = jp?.id !== m.id;
+      jp = { id: m.id, host: m.host, end: Date.now() + Math.max(0, Math.min(JP_MS, Number(m.left) || 0)), deps: jpClean(m.deps), seen: Date.now() };
+      if (isNew) { jpResetWheel(); jpPrompt(m.host); }
+      jpPaint();
+    } else if (m.a === "win") {
+      if (jp?.id === m.id && jp.win) return;
+      const deps = jpClean(m.deps), pot = jpPot(deps);
+      if (!pot || !deps.some((d) => d[0] === m.winner)) return;
+      jpWin({ ...m, deps, pot, r: Math.min(pot, Math.max(0, Number(m.r) || 0)) });
+    } else if (m.a === "cancel") {
+      jpRefund(m.id, "jackpot iptal, iade");
+      if (jp?.id === m.id) { jp = null; jpPaint(); }
+    }
+  }
+  setInterval(() => {
+    if (!jp || jp.done) return;
+    if (jp.host === name) { if (Date.now() >= jp.end) return jpDraw(); jpSend(jpState()); }
+    else if (Date.now() - jp.seen > 5000) { // the host left (or lost the call) before the draw: refund my own deposit
+      add([document.createTextNode(`💰 ${jp.host} ayrıldı, Jackpot turu iptal`)], "sys");
+      jpRefund(jp.id, "jackpot iade");
+      jp = null;
+    }
+    jpPaint();
+  }, 1000);
+  $("jpStart").onclick = jpStartRound;
+  jpCard.addEventListener("click", (e) => { const n = Number(e.target.dataset?.jp); if (n) jpDeposit(n); });
+  // hooks without touching the existing code: data channel messages and the "round opened" chat line
+  const jpWireImages = wireImages;
+  wireImages = (peer, dc) => {
+    jpWireImages(peer, dc);
+    dc.addEventListener("message", (e) => {
+      if (typeof e.data !== "string" || !e.data.startsWith('{"t":"jp"') || mod.kick.has(peer.name)) return;
+      let m; try { m = JSON.parse(e.data); } catch { return; }
+      jpRecv(peer, m);
+    });
+  };
+  const jpRenderChat = renderChat;
+  renderChat = (m, live = false) => {
+    jpRenderChat(m, live);
+    if (live && m.from !== name && JP_ANN_RE.test(m.text) && !mod.kick.has(m.from)) jpPrompt(m.from);
+  };
+  jpPaint();
+  // ---- end Jackpot JS ----
 </script>
 <!-- ===== MSN theme + theme picker (kanban #57): JS. Choice per browser in localStorage "uiTheme" ("default" | "msn"). ===== -->
 <script>
