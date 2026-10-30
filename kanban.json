@@ -369,11 +369,23 @@
   "id": 62,
   "title": "MSN temasının koyu modu",
   "by": "emo",
-  "status": "doing"
+  "status": "done"
  },
  {
   "id": 63,
   "title": "Sunum botu: özellikleri slaytlarla toplantıda anlatsın",
+  "by": "emo",
+  "status": "doing"
+ },
+ {
+  "id": 64,
+  "title": "Ekonomi dengesi: faiz tavanı, /motherlode sınırı, fiyat ayarı",
+  "by": "emo",
+  "status": "todo"
+ },
+ {
+  "id": 65,
+  "title": "HATA: mesaj gönderince chat tam aşağı kaymıyor",
   "by": "emo",
   "status": "doing"
  }
