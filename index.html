@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.25">
+<meta name="app-version" content="2026-10-30.26">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -86,6 +86,7 @@
   .bombfx.flash { background: #fff; }
   .bombfx.fart { background: rgba(110,160,40,.45); }
   .sfx { color: var(--muted); font-size: 14px; }
+  .tile .netq { position: absolute; top: .45rem; left: 2.3rem; font-size: 11px; color: #fff; background: rgba(0, 0, 0, .55); padding: .05rem .35rem; border-radius: 4px; cursor: default; }
   .tile .modbar { position: absolute; top: .4rem; right: .4rem; display: flex; gap: .25rem; }
   .tile .modbar button { padding: .1rem .35rem; font-size: 13px; }
   .tile.modhidden video { visibility: hidden; }
@@ -290,6 +291,8 @@
     peers.set(id, peer);
     pc.ondatachannel = (e) => wireImages(peer, e.channel); // images from people who called you
     tile.append(modBar(peerName));
+    peer.netq = Object.assign(document.createElement("span"), { className: "netq", hidden: true });
+    tile.append(peer.netq);
     for (const track of localStream.getTracks()) pc.addTrack(track, localStream);
     pc.ontrack = (e) => {
       if (video.srcObject !== e.streams[0]) {
@@ -309,6 +312,36 @@
     enforceMod();
     return peer;
   }
+
+  // Connection quality badge on remote tiles: one timer polls getStats() for every peer.
+  setInterval(() => {
+    for (const p of peers.values()) {
+      if (p.pc.connectionState !== "connected") { p.netq.hidden = true; continue; }
+      p.pc.getStats().then((st) => {
+        let pair, inV, local, remote;
+        st.forEach((r) => {
+          if (r.type === "transport" && r.selectedCandidatePairId) pair = st.get(r.selectedCandidatePairId);
+          if (r.type === "inbound-rtp" && r.kind === "video") inV = r;
+        });
+        if (!pair) st.forEach((r) => { if (r.type === "candidate-pair" && r.nominated && r.state === "succeeded") pair = r; });
+        if (!pair) return;
+        local = st.get(pair.localCandidateId); remote = st.get(pair.remoteCandidateId);
+        const rtt = pair.currentRoundTripTime != null ? Math.round(pair.currentRoundTripTime * 1000) : null;
+        let loss = null, fps = inV?.framesPerSecond ?? null;
+        if (inV) {
+          const prev = p.netPrev || { lost: 0, recv: 0 }, lost = inV.packetsLost - prev.lost, recv = inV.packetsReceived - prev.recv;
+          p.netPrev = { lost: inV.packetsLost, recv: inV.packetsReceived };
+          if (lost + recv > 0) loss = Math.max(0, lost) / (lost + recv) * 100;
+        }
+        const relay = local?.candidateType === "relay" || remote?.candidateType === "relay";
+        const bad = (rtt ?? 0) > 400 || (loss ?? 0) > 8 || (fps != null && fps < 8);
+        const mid = (rtt ?? 0) > 150 || (loss ?? 0) > 2 || (fps != null && fps < 15);
+        p.netq.textContent = (bad ? "🔴" : mid ? "🟡" : "🟢") + (relay ? " relay" : " direct");
+        p.netq.title = [rtt != null && `RTT ${rtt} ms`, loss != null && `kayıp %${loss.toFixed(1)}`, fps != null && `${Math.round(fps)} fps`, relay ? "relay (TURN)" : "direct"].filter(Boolean).join(" · ");
+        p.netq.hidden = false;
+      }).catch(() => {});
+    }
+  }, 2500);
 
   function removePeer(id) {
     const peer = peers.get(id);
