@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.34">
+<meta name="app-version" content="2026-10-30.35">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -96,7 +96,7 @@
   @keyframes stinkWob { from { margin-left: -2vw; rotate: -12deg; } to { margin-left: 2vw; rotate: 12deg; } }
   .sndnote { position: fixed; left: 50%; bottom: 1rem; translate: -50% 0; z-index: 51; background: rgba(0,0,0,.8); color: #fff; padding: .4rem .8rem; border-radius: 8px; font-size: 14px; pointer-events: none; }
   .sfx { color: var(--muted); font-size: 14px; }
-  .tile .netq { position: absolute; top: .45rem; left: 2.3rem; display: flex; align-items: flex-end; gap: 2px; height: 14px; background: rgba(0, 0, 0, .55); padding: .15rem .3rem; border-radius: 4px; cursor: default; }
+  .tile .netq { position: absolute; bottom: .5rem; right: calc(.5rem + 86px); display: flex; align-items: flex-end; gap: 2px; height: 14px; background: rgba(0, 0, 0, .55); padding: .15rem .3rem; border-radius: 4px; cursor: default; }
   .tile .netq[hidden] { display: none; }
   .tile .netq i { width: 3px; border-radius: 1px; background: rgba(255, 255, 255, .25); }
   .tile .netq i:nth-child(1) { height: 25%; } .tile .netq i:nth-child(2) { height: 50%; } .tile .netq i:nth-child(3) { height: 75%; } .tile .netq i:nth-child(4) { height: 100%; }
@@ -151,6 +151,10 @@
     #stage { flex: none; height: min(42vh, 340px); }
     #log { flex: none; height: 32vh; }
   }
+  @keyframes nudge { 0%, 100% { transform: none; } 10% { transform: translate(-6px, 2px) rotate(-.6deg); } 20% { transform: translate(5px, -3px) rotate(.6deg); } 30% { transform: translate(-5px, 3px) rotate(-.4deg); } 40% { transform: translate(6px, -2px) rotate(.5deg); } 50% { transform: translate(-4px, 2px) rotate(-.3deg); } 60% { transform: translate(4px, -2px) rotate(.3deg); } 70% { transform: translate(-3px, 1px); } 80% { transform: translate(2px, -1px); } 90% { transform: translate(-1px, 1px); } }
+  @keyframes nudgeFlash { 0%, 60% { outline-color: var(--gold); } 100% { outline-color: transparent; } }
+  body.nudge { animation: nudge .7s linear; }
+  @media (prefers-reduced-motion: reduce) { body.nudge { animation: nudgeFlash .7s ease-out; outline: 4px solid transparent; outline-offset: -4px; } }
 </style>
 </head>
 <body>
@@ -183,7 +187,7 @@
 </div>
 <div id="chatcol">
 <div id="log"></div>
-<form id="f"><input id="t" autocomplete="off" placeholder="Say something" autofocus><button>Send</button><button type="button" id="imgBtn" title="Send an image to everyone in the call (or paste one into the message box)">🖼️ Image</button><div class="row2"><button type="button" id="giftBtn">🎁 Gift</button><button type="button" id="sfxBtn">🔊 Sound</button><button type="button" id="marketBtn">🛒 Market</button><span id="coins" title="Your coins"></span><input type="file" id="imgFile" accept="image/*" hidden><button type="button" id="trToggle" title="Türkçe konuşmanızı yazıya çevirip görüşmedeki herkese gönderir">📝 Transcript</button><button type="button" id="trOpen" title="Transcript penceresini aç/kapat">📜</button></div></form>
+<form id="f"><input id="t" autocomplete="off" placeholder="Say something" autofocus><button>Send</button><button type="button" id="imgBtn" title="Send an image to everyone in the call (or paste one into the message box)">🖼️ Image</button><div class="row2"><button type="button" id="giftBtn">🎁 Gift</button><button type="button" id="sfxBtn">🔊 Sound</button><button type="button" id="nudgeBtn" title="Herkesin ekranını titret (MSN gibi)">📳 Titret</button><button type="button" id="marketBtn">🛒 Market</button><span id="coins" title="Your coins"></span><input type="file" id="imgFile" accept="image/*" hidden><button type="button" id="trToggle" title="Türkçe konuşmanızı yazıya çevirip görüşmedeki herkese gönderir">📝 Transcript</button><button type="button" id="trOpen" title="Transcript penceresini aç/kapat">📜</button></div></form>
 <div id="sfxPanel" hidden></div>
 <div id="marketPanel" hidden>
   <div id="marketBox" role="dialog" aria-label="Market">
@@ -817,6 +821,24 @@
     lastSound.set(m.from, now);
     try { snd.play(); } catch (err) { console.warn("sound failed", err); }
   }
+  // ---- 📳 MSN-style nudge: shakes the whole page for everyone who sees it live ----
+  const NUDGE_RE = /\u2063nudge$/, lastNudge = new Map(), NUDGE_COOLDOWN = 10000;
+  let myLastNudge = 0;
+  function renderNudge(m, live) {
+    add([timeEl(m.at), document.createTextNode(m.text.replace(NUDGE_RE, ""))], "sfx");
+    const now = Date.now();
+    if (!live || now - (lastNudge.get(m.from) || 0) < NUDGE_COOLDOWN) return; // per-sender cooldown
+    lastNudge.set(m.from, now);
+    document.body.classList.remove("nudge"); void document.body.offsetWidth; document.body.classList.add("nudge");
+    setTimeout(() => document.body.classList.remove("nudge"), 750);
+    if (!sfxMuted) try { for (let i = 0; i < 4; i++) tone("sawtooth", 95, 80, i * 0.15, 0.11, 0.18); } catch (err) { console.warn("sound failed", err); }
+  }
+  $("nudgeBtn").onclick = () => {
+    const wait = NUDGE_COOLDOWN - (Date.now() - myLastNudge);
+    if (wait > 0) return alert(`Bir sonraki titreşim için ${Math.ceil(wait / 1000)} sn bekle.`);
+    myLastNudge = Date.now(); audio();
+    send({ type: "chat", text: `📳 ${name} titreşim gönderdi\u2063nudge` });
+  };
   const sfxPanel = $("sfxPanel");
   const muteBtn = document.createElement("button");
   muteBtn.type = "button";
@@ -1354,6 +1376,7 @@
     if (g && GIFTS[g[1]]) return renderGift(m, GIFTS[g[1]], g[2], live);
     const bb = BOMB_RE.exec(m.text);
     if (bb && BOMBS[bb[1]]) return renderBomb(m, BOMBS[bb[1]], bb[1], bb[2], live);
+    if (NUDGE_RE.test(m.text)) return renderNudge(m, live);
     const sx = SFX_RE.exec(m.text);
     if (sx && SOUNDS[sx[1]]) return renderSfx(m, SOUNDS[sx[1]], live);
     const time = document.createElement("span");
