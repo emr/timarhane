@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.37">
+<meta name="app-version" content="2026-10-30.38">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -1431,15 +1431,35 @@
   function reloadPage() {
     location.reload();
   }
-  const APP_VERSION = document.querySelector('meta[name="app-version"]').content;
+  // soft updates: a CSS-only change is swapped in place; a code change shows a banner and the user picks when to reload
+  let appVersion = document.querySelector('meta[name="app-version"]').content;
+  function checkUpdate(html) {
+    const v = /<meta name="app-version" content="([^"]+)"/.exec(html)?.[1];
+    if (v && v !== appVersion) {
+      const js = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1];
+      const css = /<style>([\s\S]*?)<\/style>/.exec(html)?.[1];
+      if (js != null && js === document.querySelector("script:not([id]):not([src])").textContent) {
+        const st = document.querySelector("style");
+        if (css != null && st.textContent !== css) st.textContent = css;
+        appVersion = v;
+        $("updBanner")?.remove();
+      } else if (!$("updBanner")) {
+        const b = document.createElement("div");
+        b.id = "updBanner";
+        b.style.cssText = "position:fixed;bottom:12px;right:12px;z-index:9999;background:#222;color:#fff;padding:6px 10px;border-radius:8px;font-size:13px;box-shadow:0 2px 8px #0006;opacity:.92";
+        b.textContent = "🔄 Yeni sürüm hazır — ";
+        const btn = document.createElement("button");
+        btn.textContent = "Yenile";
+        btn.onclick = reloadPage;
+        b.append(btn);
+        document.body.append(b);
+      }
+    }
+    const k = /<script id="kanban" type="application\/json">([\s\S]*?)<\/script>/.exec(html);
+    if (k) setKanban(k[1]); // the board changed: redraw it without a reload
+  }
   setInterval(async () => {
-    try {
-      const html = await (await fetch(location.pathname, { cache: "no-store" })).text();
-      const v = /<meta name="app-version" content="([^"]+)"/.exec(html)?.[1];
-      if (v && v !== APP_VERSION) reloadPage();
-      const k = /<script id="kanban" type="application\/json">([\s\S]*?)<\/script>/.exec(html);
-      if (k) setKanban(k[1]); // the board changed: redraw it without a reload
-    } catch {}
+    try { checkUpdate(await (await fetch(location.pathname, { cache: "no-store" })).text()); } catch {}
   }, 30000);
 </script>
 </body>
