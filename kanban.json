@@ -417,6 +417,6 @@
   "id": 70,
   "title": "BUG: cinema reopens on every page reload; it should open only when the link is first posted",
   "by": "emo",
-  "status": "todo"
+  "status": "doing"
  }
 ]
