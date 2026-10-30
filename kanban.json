@@ -424,5 +424,11 @@
   "title": "🏛️ Banka: faiz sadece vadeli hesapta, bankadan cüzdana para çekme, cüzdana faiz yok",
   "by": "emo",
   "status": "doing"
+ },
+ {
+  "id": 72,
+  "title": "geçmişe gittikçe eski mesajlar yüklensin",
+  "by": "emo",
+  "status": "todo"
  }
 ]

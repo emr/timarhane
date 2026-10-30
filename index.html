@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.50">
+<meta name="app-version" content="2026-10-30.51">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -246,6 +246,13 @@
   #exBox .exhead h3 { margin: 0; flex: 1; }
   #exBox button { width: auto; padding: .3rem .7rem; }
   #exBal { color: var(--gold); font-weight: bold; }
+  #bankPanel { position: fixed; inset: 0; z-index: 42; background: var(--overlay); display: flex; align-items: center; justify-content: center; }
+  #bankPanel[hidden] { display: none; }
+  #bankBox { background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 14px; padding: 1rem 1.2rem; width: min(520px, 94vw); max-height: 88vh; overflow: auto; box-shadow: 0 10px 40px rgba(0,0,0,.5); line-height: 1.5; }
+  #bankBox .bhead { display: flex; align-items: center; gap: .6rem; margin-bottom: .5rem; } #bankBox .bhead h3 { margin: 0; flex: 1; }
+  #bankBox button { width: auto; padding: .3rem .7rem; } #bankBox input, #bankBox select { width: 7rem; }
+  #bankBox .brow { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; margin: .4rem 0; }
+  #bankBal { color: var(--gold); font-weight: bold; } #meBank { cursor: pointer; font-size: .85em; opacity: .85; }
   #exLast { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; font-size: 14px; margin-bottom: .6rem; }
   #exLast b { font-size: 1.3rem; }
   #exLast .exup { color: var(--green); } #exLast .exdown { color: var(--red); }
@@ -438,7 +445,7 @@
 </div>
 <div id="chatcol">
 <div id="log"></div>
-<form id="f"><input id="t" autocomplete="off" placeholder="Say something" autofocus><button>Send</button><button type="button" id="imgBtn" title="Send an image to everyone in the call (or paste one into the message box)">🖼️ Image</button><div class="row2"><button type="button" id="giftBtn">🎁 Gift</button><button type="button" id="sfxBtn">🔊 Sound</button><button type="button" id="nudgeBtn" title="Shake everyone's screen (like MSN)">📳 Nudge</button><button type="button" id="marketBtn">🛒 Market</button><button type="button" id="gameBtn">🎮 Games</button><span id="coins" title="Your coins"></span><input type="file" id="imgFile" accept="image/*" hidden></div></form>
+<form id="f"><input id="t" autocomplete="off" placeholder="Say something" autofocus><button>Send</button><button type="button" id="imgBtn" title="Send an image to everyone in the call (or paste one into the message box)">🖼️ Image</button><div class="row2"><button type="button" id="giftBtn">🎁 Gift</button><button type="button" id="sfxBtn">🔊 Sound</button><button type="button" id="nudgeBtn" title="Shake everyone's screen (like MSN)">📳 Nudge</button><button type="button" id="marketBtn">🛒 Market</button><button type="button" id="gameBtn">🎮 Games</button><button type="button" id="bankBtn">🏛️ Bank</button><span id="coins" title="Your coins"></span><input type="file" id="imgFile" accept="image/*" hidden></div></form>
 <div id="sfxPanel" hidden></div>
 <div id="marketPanel" hidden>
   <div id="marketBox" role="dialog" aria-label="Market">
@@ -933,7 +940,9 @@
   // ---- earning: per chat message (rate limited), interest while open, per finished kanban card, /motherlode.
   // All per browser in localStorage, honor system. Tune the numbers here (the 🪙 help popup reads them too). ----
   const MSG_EARN = 15, MSG_EARN_GAP = 5000;                       // +15 per real message, at most once per 5 s
-  const INTEREST_RATE = 0.02, INTEREST_MIN = 2, INTEREST_GAP = 30000, INTEREST_CAP = 1000; // +2% of the first 1000 (at least +2) every 30 s
+  // Interest: none on the wallet or the plain bank balance; only 🏛️ Bank term deposits pay it (kanban #71).
+  const BANK_TERMS = [{ min: 5, rate: 0.03 }, { min: 15, rate: 0.10 }, { min: 60, rate: 0.45 }]; // term (minutes) → interest paid at maturity
+  const BANK_MAX_LOCKED = 3000; // at most this much principal in active term deposits at once
   const CARD_EARN = 500, MOTHERLODE = 500, MOTHERLODE_GAP = 3600000; // per finished kanban card of yours; /motherlode once per hour
   function motherlode(now = Date.now()) {
     const wait = Number(localStorage.getItem("motherlodeAt") || 0) + MOTHERLODE_GAP - now;
@@ -949,14 +958,6 @@
     if (now - Number(localStorage.getItem("coinMsgAt") || 0) < MSG_EARN_GAP) return false;
     localStorage.setItem("coinMsgAt", now); earn(MSG_EARN, "message"); return true;
   }
-  function interestTick(now = Date.now()) {
-    const last = Number(localStorage.getItem("coinInterestAt") || 0);
-    if (!last) return localStorage.setItem("coinInterestAt", now);
-    if (now - last < INTEREST_GAP) return;
-    localStorage.setItem("coinInterestAt", now); // one payment per tick, also after a long pause or reload
-    earn(Math.max(INTEREST_MIN, Math.floor(Math.min(INTEREST_CAP, Number(localStorage.getItem("coins") ?? coins)) * INTEREST_RATE)), "interest");
-  }
-  interestTick(); setInterval(interestTick, 5000);
   function payDoneCards(list) {
     const raw = localStorage.getItem("coinPaidCards"), paid = new Set(raw ? JSON.parse(raw) : []);
     for (const c of list) {
@@ -1189,7 +1190,7 @@
     $("econBody").innerHTML = `<p>Your balance: <b style="color:var(--gold)">🪙 ${coins}</b> (stored only in this browser)</p>
       <h4>Earning</h4><ul>${[
         `💬 Sending a message <b>+${MSG_EARN}</b> (at most once every ${sec(MSG_EARN_GAP)}; / commands don't count)`,
-        `📈 While the page is open, <b>${INTEREST_RATE * 100}% interest</b> every ${sec(INTEREST_GAP)}, on your first ${INTEREST_CAP} coins only (min +${INTEREST_MIN}, max +${INTEREST_CAP * INTEREST_RATE})`,
+        `🏛️ <a href="#" id="econBank">Bank</a> term deposits: ${BANK_TERMS.map((t) => `${t.min} min <b>+${Math.round(t.rate * 100)}%</b>`).join(", ")}, paid at maturity (early withdrawal: principal only; at most ${BANK_MAX_LOCKED} locked at once). Wallet coins and the plain bank balance earn <b>no interest</b>`,
         `✅ When your kanban card is done <b>+${CARD_EARN}</b>`,
         `⛏️ Typing <code>/motherlode</code> <b>+${MOTHERLODE}</b> (once an hour)`].map(li).join("")}</ul>
       <h4>Spending (🛒 Market)</h4><ul>${[
@@ -1197,6 +1198,7 @@
         `🎁 Gifts: ${Object.values(GIFTS).map((g) => `${g.emoji} ${g.name} ${g.coins}`).join(", ")}`,
         `✨ Items: ${Object.values(ITEMS).map((g) => `${g.emoji} ${g.name} ${g.coins}`).join(", ")}`].map(li).join("")}</ul>`;
     $("econPanel").hidden = false;
+    $("econBank").onclick = (e) => { e.preventDefault(); closeEcon(); openBank(); };
   };
   $("coins").onclick = openEcon; $("meCoins").onclick = openEcon;
   $("coins").title = $("meCoins").title = "How the economy works";
@@ -2793,6 +2795,66 @@
   setInterval(() => { exPaint(); exLostCheck(); }, 2000);
   exLostCheck(); exPaint();
   // ---- end Exchange JS ----
+  // ---- 🏛️ Bank (kanban #71): localStorage "bank" (plain balance, no interest) and "bankTerms" (term deposits).
+  // Maturity is by the clock, checked on load and every 5 s, so it also pays after a reload. Rates: BANK_TERMS above. ----
+  const bankGet = () => Number(localStorage.getItem("bank") || 0);
+  const bankSet = (n) => localStorage.setItem("bank", n);
+  const termsGet = () => JSON.parse(localStorage.getItem("bankTerms") || "[]");
+  const termsSet = (a) => localStorage.setItem("bankTerms", JSON.stringify(a));
+  const walletAdd = (n) => { coins = Number(localStorage.getItem("coins") ?? coins) + n; localStorage.setItem("coins", coins); paintCoins(); };
+  const bankPanel = document.createElement("div");
+  bankPanel.id = "bankPanel"; bankPanel.hidden = true;
+  bankPanel.innerHTML = `<div id="bankBox" role="dialog" aria-label="Bank">
+    <div class="bhead"><h3>🏛️ Bank</h3><span id="bankBal"></span><button type="button" id="bankClose" title="Close">✖</button></div>
+    <div>Wallet: <b id="bankWallet"></b>. The wallet and the plain bank balance earn no interest; only term deposits do.</div>
+    <div class="brow"><input id="bankAmt" type="number" min="1" step="1" placeholder="Amount"><button type="button" id="bankDep">⬇️ Deposit</button><button type="button" id="bankWd">⬆️ Withdraw</button></div>
+    <h4>Term deposit (from the bank balance)</h4>
+    <div class="brow"><input id="termAmt" type="number" min="1" step="1" placeholder="Amount"><select id="termSel">${BANK_TERMS.map((t, i) => `<option value="${i}">${t.min} min · +${Math.round(t.rate * 100)}%</option>`).join("")}</select><button type="button" id="termGo">🔒 Lock</button></div>
+    <div id="bankMsg"></div><div id="termList"></div></div>`;
+  document.body.append(bankPanel);
+  const bankSay = (t) => { $("bankMsg").textContent = t; };
+  const amtOf = (id) => Math.floor(Number($(id).value));
+  function bankTick(now = Date.now()) { // pay matured deposits into the bank balance
+    const a = termsGet(); let paid = 0;
+    for (const t of a) if (!t.done && now >= t.end) { t.done = "matured"; t.paid = t.amt + Math.floor(t.amt * t.rate); paid += t.paid; }
+    if (paid) { termsSet(a.filter((t) => !t.done || now - t.end < 86400000)); bankSet(bankGet() + paid); add([document.createTextNode(`🏛️ Term deposit matured: +${paid} 🪙 to your bank`)], "sys"); }
+    paintBank(now);
+  }
+  function paintBank(now = Date.now()) {
+    const b = bankGet(), mm = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms % 60000 / 1000)).padStart(2, "0")}`;
+    $("meBank").textContent = `🏛️ ${b}`;
+    if (bankPanel.hidden) return;
+    $("bankBal").textContent = `🏛️ ${b}`; $("bankWallet").textContent = `🪙 ${coins}`;
+    const a = termsGet(), act = a.filter((t) => !t.done), old = a.filter((t) => t.done);
+    $("termList").innerHTML = (act.length ? `<h4>Active</h4>` : "") + act.map((t) => `<div class="brow">🔒 ${t.amt} for ${t.min} min (+${Math.round(t.rate * 100)}% → ${t.amt + Math.floor(t.amt * t.rate)}) · ⏱️ ${mm(Math.max(0, t.end - now))} <button type="button" data-early="${t.id}">Withdraw early (principal only)</button></div>`).join("")
+      + (old.length ? `<h4>Matured / closed</h4>` : "") + old.map((t) => `<div>${t.done === "matured" ? "✅" : "↩️"} ${t.amt} for ${t.min} min → ${t.paid}${t.done === "early" ? " (early)" : ""}</div>`).join("");
+  }
+  const openBank = () => { bankPanel.hidden = false; bankSay(""); paintBank(); };
+  $("bankDep").onclick = () => { const n = amtOf("bankAmt"); if (!(n > 0)) return bankSay("Enter an amount."); if (!spend(n)) return; bankSet(bankGet() + n); bankSay(`Deposited ${n}.`); paintBank(); };
+  $("bankWd").onclick = () => { const n = amtOf("bankAmt"); if (!(n > 0)) return bankSay("Enter an amount."); if (n > bankGet()) return bankSay(`Bank balance is only ${bankGet()}.`); bankSet(bankGet() - n); walletAdd(n); bankSay(`Withdrew ${n} to your wallet.`); paintBank(); };
+  $("termGo").onclick = () => {
+    const n = amtOf("termAmt"), t = BANK_TERMS[$("termSel").value], a = termsGet(), locked = a.filter((x) => !x.done).reduce((s, x) => s + x.amt, 0), now = Date.now();
+    if (!(n > 0)) return bankSay("Enter an amount.");
+    if (n > bankGet()) return bankSay(`Bank balance is only ${bankGet()} (deposit from your wallet first).`);
+    if (locked + n > BANK_MAX_LOCKED) return bankSay(`At most ${BANK_MAX_LOCKED} can be locked at once (now ${locked}).`);
+    bankSet(bankGet() - n); a.push({ id: `${now}-${Math.random().toString(36).slice(2, 6)}`, amt: n, min: t.min, rate: t.rate, start: now, end: now + t.min * 60000 }); termsSet(a);
+    bankSay(`Locked ${n} for ${t.min} min.`); paintBank();
+  };
+  $("termList").onclick = (e) => {
+    const id = e.target.dataset?.early; if (!id) return;
+    const a = termsGet(), t = a.find((x) => x.id === id && !x.done); if (!t) return paintBank();
+    t.done = "early"; t.paid = t.amt; termsSet(a); bankSet(bankGet() + t.amt); bankSay(`Early withdrawal: ${t.amt} back to the bank (no interest).`); paintBank();
+  };
+  $("bankBtn").onclick = openBank;
+  $("bankClose").onclick = () => { bankPanel.hidden = true; };
+  bankPanel.addEventListener("click", (e) => { if (e.target === bankPanel) bankPanel.hidden = true; });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !bankPanel.hidden) bankPanel.hidden = true; });
+  const meBank = document.createElement("span");
+  meBank.id = "meBank"; meBank.title = "Your bank balance (click: 🏛️ Bank)"; meBank.onclick = openBank;
+  $("meCoins").after(meBank);
+  addEventListener("DOMContentLoaded", () => $("meCoins").after(meBank)); // right after the wallet, before WST and ⚙️
+  addEventListener("storage", (e) => { if (e.key === "bank" || e.key === "bankTerms") paintBank(); });
+  bankTick(); setInterval(bankTick, 5000);
 </script>
 <!-- ===== MSN theme + theme picker (kanban #57): JS. Choice per browser in localStorage "uiTheme" ("default" | "msn"). ===== -->
 <script>
