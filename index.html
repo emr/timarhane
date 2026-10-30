@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.26">
+<meta name="app-version" content="2026-10-30.27">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -581,6 +581,35 @@
     coins -= n; localStorage.setItem("coins", coins); paintCoins(); return true;
   }
   paintCoins();
+  // ---- earning: +5 per chat message (once per 10 s), +1%/min interest while open, +200 per finished kanban card,
+  // /motherlode +500. All per browser in localStorage, honor system. ----
+  function earn(n, why) {
+    coins = Number(localStorage.getItem("coins") ?? coins) + n; // re-read: another tab may have changed it
+    localStorage.setItem("coins", coins); paintCoins();
+    add([document.createTextNode(`+${n} 🪙 ${why}`)], "sys");
+  }
+  const MSG_EARN_GAP = 10000, INTEREST_GAP = 60000;
+  function earnForMessage(now = Date.now()) {
+    if (now - Number(localStorage.getItem("coinMsgAt") || 0) < MSG_EARN_GAP) return false;
+    localStorage.setItem("coinMsgAt", now); earn(5, "mesaj"); return true;
+  }
+  function interestTick(now = Date.now()) {
+    const last = Number(localStorage.getItem("coinInterestAt") || 0);
+    if (!last) return localStorage.setItem("coinInterestAt", now);
+    if (now - last < INTEREST_GAP) return;
+    localStorage.setItem("coinInterestAt", now); // one payment per tick, also after a long pause or reload
+    earn(Math.max(1, Math.floor(Number(localStorage.getItem("coins") ?? coins) * 0.01)), "faiz");
+  }
+  interestTick(); setInterval(interestTick, 5000);
+  function payDoneCards(list) {
+    const raw = localStorage.getItem("coinPaidCards"), paid = new Set(raw ? JSON.parse(raw) : []);
+    for (const c of list) {
+      if (c.status !== "done" || paid.has(c.id)) continue;
+      paid.add(c.id);
+      if (raw && c.by === name) earn(200, `iş tamamlandı: #${c.id}`); // first load ever: just mark them paid
+    }
+    localStorage.setItem("coinPaidCards", JSON.stringify([...paid]));
+  }
   const BOMBS = {
     smoke: { emoji: "💨", name: "Smoke bomb", coins: 100, ms: 5000 },
     flash: { emoji: "⚡", name: "Flash bomb", coins: 150, ms: 2000 },
@@ -1067,6 +1096,7 @@
   function setKanban(text) {
     if (text === kanbanText) return;
     try { cards = JSON.parse(text); kanbanText = text; } catch (err) { return console.error("bad kanban block", err); }
+    payDoneCards(cards);
     renderBoard();
   }
   const boostCount = (id) => boosts.get(id)?.size || 0;
@@ -1168,7 +1198,11 @@
     e.preventDefault();
     const t = $("t"), rename = /^\/name\s+(.+)$/.exec(t.value.trim());
     if (rename) setName(rename[1]);
-    else if (t.value.trim()) send({ type: "chat", text: t.value });
+    else if (t.value.trim() === "/motherlode") earn(500, "motherlode");
+    else if (t.value.trim()) {
+      send({ type: "chat", text: t.value });
+      if (!t.value.trim().startsWith("/") && !t.value.includes("\u2063")) earnForMessage();
+    }
     t.value = "";
     sessionStorage.removeItem("chatDraft");
   };
