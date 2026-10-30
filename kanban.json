@@ -442,5 +442,11 @@
   "title": "Order book should be persistent",
   "by": "host",
   "status": "doing"
+ },
+ {
+  "id": 75,
+  "title": "ekran paylaşımı yeni bir video çerçevesinde görünsün kamera yayını kesilmesin",
+  "by": "emo",
+  "status": "todo"
  }
 ]

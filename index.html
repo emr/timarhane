@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.51">
+<meta name="app-version" content="2026-10-30.52">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -558,6 +558,7 @@
 {"id": 74, "title": "Order book should be persistent", "by": "host", "status": "doing"}
 ]</script>
 <script id="chat-history" type="application/json">[]</script>
+<script id="ex-log" type="application/json">[]</script>
 <script>
   // Dark mode is the default; the choice is remembered per browser.
   const themeBtn = document.getElementById("theme");
@@ -2590,21 +2591,23 @@
   // order, so every client feeds the same ordered messages into the same pure engine (exEngine: price-time
   // priority, trades at the resting order's price) and gets the same book and trades.
   // Settlement is per browser (honour system): placing an order escrows the funds here (buy: price x qty coins,
-  // sell: qty WST); fills, cancels and expiry of my own orders (ids kept in localStorage "exMine") move funds once
-  // (handled event ids in "exSettled"; on a browser's first load the existing ones are just marked).
-  // Catch: the page only embeds the last 200 chat messages, so older orders drop out of history. Orders therefore
-  // expire 30 min after they were placed (by message time: every chat message advances the engine clock), so the
-  // book doesn't depend on missing history unless 200+ messages are sent within 30 minutes.
+  // sell: qty WST); fills and cancels of my own orders (kept in localStorage "exMine") move funds once: each order
+  // remembers the trade ids it settled (f) and is deleted when it closes, so a full replay never pays twice.
+  // Persistence (#74): history-recorder.mjs embeds EVERY exchange message ever sent in the ex-log block, so the book is
+  // rebuilt from the complete log on every load and orders stay until filled or cancelled. If ex-log is empty (an
+  // older recorder is running) the book falls back to the last 200 chat messages.
+  // Orders placed before EX_V2 (the old version) keep its 30-minute expiry, so they stay closed as they were settled.
   // ex-engine start
-  function exEngine(EXP = 30 * 60000) {
+  function exEngine(legacyBefore = 0) {
     const bids = [], asks = [], trades = [], ids = new Set(); // bids: highest first, asks: lowest first; FIFO within a price
+    const EXP = 30 * 60000; // only for orders placed before legacyBefore; newer orders never expire
     let seq = 0, now = 0;
     const int = (v) => Number.isInteger(v) && v >= 1 && v <= 1e6;
     const drop = (book, i, k, out) => { const [o] = book.splice(i, 1); out.push({ k, o: { ...o } }); };
-    function tick(at, out = []) { // advance the clock (message time) and expire old resting orders
+    function tick(at, out = []) { // advance the clock (message time) and expire legacy resting orders
       if (!(at > now)) return out;
       now = at;
-      for (const book of [bids, asks]) for (let i = 0; i < book.length;) if (book[i].at + EXP <= now) drop(book, i, "expire", out); else i++;
+      if (now < legacyBefore + EXP) for (const book of [bids, asks]) for (let i = 0; i < book.length;) if (book[i].at < legacyBefore && book[i].at + EXP <= now) drop(book, i, "expire", out); else i++;
       return out;
     }
     function apply(m) { // m = { from, at, text } (a chat message); returns the events it caused, in order
@@ -2636,50 +2639,61 @@
       snapshot: () => JSON.stringify({ bids: bids.map((o) => [o.id, o.px, o.left]), asks: asks.map((o) => [o.id, o.px, o.left]), trades }) };
   }
   // ex-engine end
-  const EX_SYM = "💠", EX_TICK = "WST", EX_START = 100, EX_EXP = 30 * 60000, EX_MARK = "⁣ex:";
-  const ex = exEngine(EX_EXP);
+  const EX_SYM = "💠", EX_TICK = "WST", EX_START = 100, EX_V2 = 1793358000000, EX_LOST = 2 * 60000, EX_MARK = "⁣ex:";
+  const ex = exEngine(EX_V2);
   const exGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
-  const exFirst = localStorage.getItem("exSettled") === null;
-  let exReplay = true, exWst = Number(localStorage.getItem("exWst") ?? EX_START), exSide = "b";
+  const exOld = new Set(exGet("exSettled", [])); // fills the old version already settled (read only)
+  let exWst = Number(localStorage.getItem("exWst") ?? EX_START), exSide = "b";
   const exReadWst = () => (exWst = Number(localStorage.getItem("exWst") ?? exWst));
   function exAddWst(n) { exWst = exReadWst() + n; localStorage.setItem("exWst", exWst); exPaintBal(); }
   function exAddCoins(n) { if (!n) return; coins = Number(localStorage.getItem("coins") ?? coins) + n; localStorage.setItem("coins", coins); paintCoins(); }
   // ---- settlement of my own orders (once per event id, also across reloads and tabs) ----
   function exSettle(ev) {
-    const mine = exGet("exMine", {});
-    if (ev.k === "place") { if (mine[ev.o.id] && !mine[ev.o.id].seen) { mine[ev.o.id].seen = 1; localStorage.setItem("exMine", JSON.stringify(mine)); } return; }
-    const key = ev.k === "fill" ? "f:" + ev.t.id : "x:" + ev.o.id, done = exGet("exSettled", []);
-    if (done.includes(key)) return;
-    done.push(key); localStorage.setItem("exSettled", JSON.stringify(done.slice(-3000)));
-    if (exReplay && exFirst) return; // first load in this browser: existing events count as settled
+    const mine = exGet("exMine", {}), save = () => localStorage.setItem("exMine", JSON.stringify(mine));
+    if (ev.k === "place") {
+      const o = mine[ev.o.id];
+      if (!o || o.seen) return;
+      if (o.lost) { delete o.lost; if (o.side === "b") exAddCoins(-o.px * o.left); else exAddWst(-o.left); } // refunded as lost, but the server got it: escrow again
+      o.seen = 1; return save();
+    }
     if (ev.k === "fill") {
-      const t = ev.t, b = mine[t.buyId], s = mine[t.sellId];
-      if (b) { exAddWst(t.qty); exAddCoins((b.px - t.px) * t.qty); b.left -= t.qty; } // escrow was b.px each: refund the price improvement
-      if (s) { exAddCoins(t.px * t.qty); s.left -= t.qty; }
-      for (const id of [t.buyId, t.sellId]) if (mine[id] && mine[id].left <= 0) delete mine[id];
-    } else if (mine[ev.o.id]) { // cancel or expire: refund what is still escrowed
+      const t = ev.t;
+      if (exOld.has("f:" + t.id)) return;
+      for (const [id, buy] of [[t.buyId, true], [t.sellId, false]]) {
+        const o = mine[id];
+        if (!o || (o.f ||= []).includes(t.id)) continue;
+        o.f.push(t.id); o.left -= t.qty;
+        if (buy) { exAddWst(t.qty); exAddCoins((o.px - t.px) * t.qty); } else exAddCoins(t.px * t.qty); // a buy escrowed o.px each: refund the price improvement
+        if (o.left <= 0) delete mine[id];
+      }
+    } else if (mine[ev.o.id]) { // cancel or (legacy) expire: refund what is still escrowed
       const o = mine[ev.o.id];
       if (o.side === "b") exAddCoins(o.px * ev.o.left); else exAddWst(ev.o.left);
       delete mine[ev.o.id];
-    }
-    localStorage.setItem("exMine", JSON.stringify(mine));
+    } else return;
+    save();
+  }
+  const exFed = new Set(); // exchange messages already fed (ex-log and chat history overlap)
+  function exIn(m) {
+    if (typeof m.text === "string" && m.text.includes(EX_MARK)) { const k = `${m.at}|${m.from}|${m.text}`; if (exFed.has(k)) return []; exFed.add(k); }
+    return ex.apply(m);
   }
   function exFeed(m, live) {
-    const evs = ex.apply(m);
+    const evs = exIn(m);
     if (!evs.length) return;
     evs.forEach(exSettle);
     if (live) for (const e of evs) if (e.k === "fill") add([timeEl(e.t.at), document.createTextNode(`🤝 Trade: ${e.t.qty} ${EX_TICK} @ ${e.t.px} 🪙 (${e.t.seller} → ${e.t.buyer})`)], "sfx");
     exPaint();
   }
-  // an order whose chat line never came back (sent while the connection dropped) or whose history is gone:
-  // after the expiry time, refund what this browser still has escrowed for it
+  // my order whose chat line never reached the server (not in ex-log or live within 2 minutes): refund it, but keep
+  // it marked as lost, so it is escrowed again if it still shows up (e.g. it was missed during a reconnect)
   function exLostCheck() {
-    const mine = exGet("exMine", {}), open = new Set([...ex.bids, ...ex.asks].map((o) => o.id));
+    const mine = exGet("exMine", {});
     let changed = false;
-    for (const [id, o] of Object.entries(mine)) {
-      if (open.has(id) || Date.now() - o.at < EX_EXP + 60000) continue;
+    for (const o of Object.values(mine)) {
+      if (o.seen || o.lost || Date.now() - o.at < EX_LOST) continue;
       if (o.side === "b") exAddCoins(o.px * o.left); else exAddWst(o.left);
-      delete mine[id]; changed = true;
+      o.lost = 1; changed = true;
       add([document.createTextNode(`🏦 Lost order refunded: ${o.side === "b" ? o.px * o.left + " 🪙" : o.left + " " + EX_TICK}`)], "sys");
     }
     if (changed) { localStorage.setItem("exMine", JSON.stringify(mine)); exPaint(); }
@@ -2724,7 +2738,7 @@
       <div><h4>🧾 My open orders</h4><table id="exMine"></table></div>
       <div><h4>🕒 Recent trades</h4><table id="exTrades"></table></div></div>
     <div id="exNote">Limit orders: a buy reserves price × amount coins, a sell reserves the ${EX_TICK}. Trades happen at the resting order's price; a better price is refunded.
-      Orders expire after 30 minutes (the page only keeps the last 200 chat messages). Balances live in this browser only (honour system). Click a book row to copy its price.</div></div>`;
+      Orders stay on the book until filled or cancelled. Balances live in this browser only (honour system). Click a book row to copy its price.</div></div>`;
   document.body.append(exPanel);
   const exEl = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; };
   const exRow = (cls, cells, p) => { const tr = exEl("tr", cls, ...cells.map((c) => c instanceof Node ? exEl("td", "", c) : exEl("td", typeof c === "string" && c && isNaN(c) ? "exl" : "", String(c)))); if (p) tr.dataset.p = p; return tr; };
@@ -2753,7 +2767,7 @@
     const mine = exGet("exMine", {}), my = [...ex.bids, ...ex.asks].filter((o) => o.from === name || mine[o.id]).sort((a, b) => b.seq - a.seq);
     $("exMine").replaceChildren(...(my.length ? my.map((o) => {
       const b = exEl("button", "", "✖"); b.type = "button"; b.title = "Cancel"; b.disabled = o.from !== name; b.onclick = () => exCancel(o);
-      return exRow(o.side === "b" ? "exb" : "exs", [`${o.side === "b" ? "Buy" : "Sell"}${Date.now() - o.at >= EX_EXP ? " ⌛" : ""}`, `${o.left}/${o.qty}`, `@${o.px}`, b]);
+      return exRow(o.side === "b" ? "exb" : "exs", [o.side === "b" ? "Buy" : "Sell", `${o.left}/${o.qty}`, `@${o.px}`, b]);
     }) : [exRow("", ["none"])]));
     $("exTrades").replaceChildren(...(tr.length ? tr.slice(-12).reverse().map((t) => exRow(t.side === "b" ? "exb" : "exs", [exHm(t.at), t.px, t.qty, `${t.seller}→${t.buyer}`])) : [exRow("", ["none"])]));
     const q = Number($("exQty").value), p = Number($("exPx").value);
@@ -2779,10 +2793,9 @@
   $("exForm").addEventListener("input", (e) => { if (e.target.id === "exPx") e.target.dataset.touched = 1; exPaint(); });
   $("exForm").onsubmit = (e) => { e.preventDefault(); exPlace(exSide, Number($("exPx").value), Number($("exQty").value)); };
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !exPanel.hidden) exClose(); });
-  // ---- feed: the embedded history (already drawn above as plain lines: tidy those), then live messages ----
-  try { for (const m of JSON.parse($("chat-history").textContent || "[]")) ex.apply(m).forEach(exSettle); } catch (err) { console.error("exchange history", err); }
-  exReplay = false;
-  if (exFirst) localStorage.setItem("exSettled", localStorage.getItem("exSettled") ?? "[]");
+  // ---- feed: the full order log (ex-log), then the embedded chat history (its exchange lines are already in ex-log,
+  // unless an older recorder left ex-log empty; drawn above as plain lines: tidy those), then live messages ----
+  for (const id of ["ex-log", "chat-history"]) try { for (const m of JSON.parse($(id)?.textContent || "[]")) exIn(m).forEach(exSettle); } catch (err) { console.error("exchange " + id, err); }
   for (const d of log.children) {
     const tn = [...d.childNodes].find((n) => n.nodeType === 3 && n.data.includes(EX_MARK));
     if (tn) { d.className = "sfx"; d.replaceChildren(...d.querySelectorAll(".time"), tn.data.slice(0, tn.data.indexOf(EX_MARK))); }
@@ -2790,7 +2803,7 @@
   const exRender0 = renderChat;
   renderChat = function (m, live = false) {
     const i = typeof m.text === "string" ? m.text.indexOf(EX_MARK) : -1;
-    if (i < 0) { exRender0(m, live); exFeed(m, live); return; } // every message advances the engine clock (expiry)
+    if (i < 0) { exRender0(m, live); exFeed(m, live); return; } // every message advances the engine clock (legacy expiry)
     people.add(m.from);
     if (!mod.kick.has(m.from)) add([timeEl(m.at), document.createTextNode(m.text.slice(0, i))], "sfx");
     exFeed(m, live);
