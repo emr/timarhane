@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.24">
+<meta name="app-version" content="2026-10-30.25">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -69,8 +69,18 @@
   @keyframes rise { to { transform: translateY(-110vh) rotate(25deg); opacity: 0; } }
   #sfxPanel { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; }
   #sfxPanel[hidden] { display: none; }
-  #marketPanel { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; }
+  #marketPanel { position: fixed; inset: 0; z-index: 40; background: var(--overlay); display: flex; align-items: center; justify-content: center; }
   #marketPanel[hidden] { display: none; }
+  #marketBox { background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 14px; padding: 1rem 1.2rem; width: min(720px, 94vw); max-height: 88vh; overflow: auto; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+  #marketBox .mhead { display: flex; align-items: center; gap: .6rem; margin-bottom: .6rem; }
+  #marketBox .mhead h3 { margin: 0; flex: 1; }
+  #mCoins { color: var(--gold); font-weight: bold; font-size: 1.1rem; }
+  #marketBox h4 { margin: .8rem 0 .4rem; display: flex; gap: .5rem; align-items: center; }
+  .mgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: .7rem; }
+  .mcard { background: var(--input); border: 1px solid var(--border); border-radius: 12px; padding: .7rem; display: flex; flex-direction: column; align-items: center; gap: .3rem; text-align: center; }
+  .mcard .pic { font-size: 3.4rem; line-height: 1.2; }
+  .mcard .price { color: var(--gold); }
+  .mcard button { width: 100%; background: var(--btn); color: var(--fg); border: 1px solid var(--accent); border-radius: 8px; }
   .bombfx { position: fixed; inset: 0; pointer-events: none; z-index: 50; transition: opacity linear; }
   .bombfx.smoke { background: rgba(120,120,120,.85); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
   .bombfx.flash { background: #fff; }
@@ -147,7 +157,13 @@
 <form id="f"><input id="t" autocomplete="off" placeholder="Say something" autofocus><button>Send</button><button type="button" id="imgBtn" title="Send an image to everyone in the call (or paste one into the message box)">🖼️ Image</button><div class="row2"><button type="button" id="giftBtn">🎁 Gift</button><button type="button" id="sfxBtn">🔊 Sound</button><button type="button" id="marketBtn">🛒 Market</button><span id="coins" title="Your coins"></span><input type="file" id="imgFile" accept="image/*" hidden><button type="button" id="trToggle" title="Türkçe konuşmanızı yazıya çevirip görüşmedeki herkese gönderir">📝 Transcript</button><button type="button" id="trOpen" title="Transcript penceresini aç/kapat">📜</button></div></form>
 <div id="sfxPanel" hidden></div>
 <div id="marketPanel" hidden>
-  <span id="marketList"></span>
+  <div id="marketBox" role="dialog" aria-label="Market">
+    <div class="mhead"><h3>🛒 Market</h3><span id="mCoins"></span><button type="button" id="marketClose" title="Kapat">✖</button></div>
+    <h4>💣 Bombalar</h4>
+    <div class="mgrid" id="marketList"></div>
+    <h4>🎁 Hediyeler <select id="mGiftTo"><option value="everyone">everyone</option></select></h4>
+    <div class="mgrid" id="mGiftList"></div>
+  </div>
 </div>
 <div id="giftPanel" hidden>
   <span>Send to</span><select id="giftTo"><option value="everyone">everyone</option></select>
@@ -512,7 +528,19 @@
 
   // ---- coins + market: balance lives in this browser only (localStorage), honor system ----
   let coins = Number(localStorage.getItem("coins") ?? 1000);
-  const paintCoins = () => { $("coins").textContent = `🪙 ${coins}`; };
+  const paintCoins = () => {
+    $("coins").textContent = `🪙 ${coins}`;
+    if ($("mCoins")) $("mCoins").textContent = `🪙 ${coins}`;
+    document.querySelectorAll(".mcard button[data-cost]").forEach((b) => { b.disabled = coins < Number(b.dataset.cost); });
+  };
+  function mcard(emoji, label, cost, onBuy, buyText) {
+    const c = document.createElement("div"), pic = document.createElement("div"), nm = document.createElement("div"), pr = document.createElement("div"), b = document.createElement("button");
+    c.className = "mcard"; pic.className = "pic"; pic.textContent = emoji; nm.textContent = label;
+    pr.className = "price"; pr.textContent = `🪙 ${cost}`;
+    b.type = "button"; b.textContent = buyText; b.dataset.cost = cost; b.onclick = onBuy;
+    c.append(pic, nm, pr, b);
+    return c;
+  }
   function spend(n) {
     if (coins < n) { alert(`Not enough coins (${coins}).`); return false; }
     coins -= n; localStorage.setItem("coins", coins); paintCoins(); return true;
@@ -549,22 +577,31 @@
     if (bomb.sound && !sfxMuted) try { bomb.sound(); } catch (err) { console.warn("sound failed", err); }
   }
   let myLastBomb = 0;
-  $("marketList").append(...Object.entries(BOMBS).map(([id, bm]) => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.textContent = `${bm.emoji} ${bm.name} · ${bm.coins}`;
-    b.onclick = () => {
-      const wait = BOMB_COOLDOWN - (Date.now() - myLastBomb);
-      if (wait > 0) return alert(`Wait ${Math.ceil(wait / 1000)} s before the next bomb.`);
-      if (!spend(bm.coins)) return;
-      myLastBomb = Date.now();
-      send({ type: "chat", text: `${bm.emoji} ${bm.name} → everyone\u2063bomb:${id}:all` });
-    };
-    return b;
-  }));
+  $("marketList").append(...Object.entries(BOMBS).map(([id, bm]) => mcard(bm.emoji, bm.name, bm.coins, () => {
+    const wait = BOMB_COOLDOWN - (Date.now() - myLastBomb);
+    if (wait > 0) return alert(`Wait ${Math.ceil(wait / 1000)} s before the next bomb.`);
+    if (!spend(bm.coins)) return;
+    myLastBomb = Date.now();
+    send({ type: "chat", text: `${bm.emoji} ${bm.name} → everyone\u2063bomb:${id}:all` });
+  }, "Satın al")));
+  $("mGiftList").append(...Object.entries(GIFTS).map(([id, g]) => mcard(g.emoji, g.name, g.coins, () => {
+    const to = $("mGiftTo").value;
+    if (!spend(g.coins)) return;
+    send({ type: "chat", text: `🎁 ${g.emoji} ${g.name} → ${to}\u2063gift:${id}:${to}` });
+  }, "Gönder")));
+  const closeMarket = () => { $("marketPanel").hidden = true; };
   $("marketBtn").onclick = () => {
+    renderPeople();
+    const cur = $("mGiftTo").value;
+    $("mGiftTo").replaceChildren(...[...$("giftTo").options].map((o) => new Option(o.text, o.value)));
+    $("mGiftTo").value = [...$("mGiftTo").options].some((o) => o.value === cur) ? cur : "everyone";
+    paintCoins();
     $("marketPanel").hidden = !$("marketPanel").hidden;
   };
+  $("marketClose").onclick = closeMarket;
+  $("marketPanel").addEventListener("click", (e) => { if (e.target === $("marketPanel")) closeMarket(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("marketPanel").hidden) closeMarket(); });
+  paintCoins();
 
   // ---- sound effects: synthesized in the browser, sent as a chat message with a hidden marker ----
   let actx = null;

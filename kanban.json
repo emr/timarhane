@@ -244,5 +244,11 @@
   "title": "Market pop-up: ürünler resimli kutular halinde",
   "by": "emo",
   "status": "doing"
+ },
+ {
+  "id": 42,
+  "title": "Coin ekonomisi: iş tamamlanınca, mesaj yazınca ve zamanla faizle kazanç",
+  "by": "emo",
+  "status": "todo"
  }
 ]
