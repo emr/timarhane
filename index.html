@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.45">
+<meta name="app-version" content="2026-10-30.46">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -1050,6 +1050,10 @@
   paintCoins();
   // ---- 🎮 games vs the house: bet is deducted first, payout added on a win. Wins >= 100 are announced in chat (grey, no effect). ----
   const GAME_RE = /⁣game$/, SLOT = ["🍒", "🍋", "🔔", "⭐", "7️⃣", "💎"], GAME_ANNOUNCE = 100;
+  // Payouts (x bet, bet included). Each game returns ~95% on average (5% house edge), computed from the real odds:
+  // slot 3 reels of 6: pair 90/216 x1 + 5 triples 1/216 x15 + 💎💎💎 1/216 x40 = 205/216 = 94.9%;
+  // yazı-tura 1/2 x1.9 = 95%; zar alt/üst 1/2 x1.9 = 95%; tam sayı 1/6 x5.7 = 95%.
+  const PAY = { slotPair: 1, slotTriple: 15, slotDiamond: 40, coin: 1.9, diceSide: 1.9, diceExact: 5.7 };
   let gameBet = 10, slotSpinning = false;
   const rnd = (n) => Math.floor(Math.random() * n);
   function gameCard(emoji, label, rule, opts) { // opts: [[buttonText, choice]]; returns {card, res}
@@ -1061,13 +1065,13 @@
     return { card: c, pic, res, box };
   }
   function gameWin(res, bet, mult, text, announce) {
-    const win = bet * mult;
-    if (!win) { res.textContent = `${text} · -${bet} 🪙`; return; }
-    res.textContent = `${text} · +${win} 🪙`;
+    const win = Math.round(bet * mult);
+    if (!win) { res.textContent = `${text} · ❌ -${bet} 🪙`; add([document.createTextNode(`❌ -${bet} 🪙 oyun (${text})`)], "sys"); return; }
+    res.textContent = win === bet ? `${text} · ↩️ bahis geri (±0)` : `${text} · ✅ +${win} 🪙 (net +${win - bet})`;
     earn(win, "oyun");
     if (win >= GAME_ANNOUNCE) send({ type: "chat", text: `${announce}, +${win} 🪙⁣game` });
   }
-  const gSlot = gameCard("🎰", "Slot", "3 aynı 10x · 💎💎💎 50x · 2 aynı 2x", [["Çevir", "spin"]]);
+  const gSlot = gameCard("🎰", "Slot", `3 aynı ${PAY.slotTriple}x · 💎💎💎 ${PAY.slotDiamond}x · 2 aynı bahis geri`, [["Çevir", "spin"]]);
   gSlot.pic.textContent = "❔❔❔";
   gSlot.box.onclick = (e) => {
     if (!e.target.dataset.choice || slotSpinning) return;
@@ -1080,22 +1084,22 @@
       clearInterval(iv); slotSpinning = false;
       const r = reels.join(""), top = Math.max(...reels.map((x) => reels.filter((y) => y === x).length));
       gSlot.pic.textContent = r;
-      gameWin(gSlot.res, bet, top === 3 ? (reels[0] === "💎" ? 50 : 10) : top === 2 ? 2 : 0, r, `🎰 ${name} slotta ${r} çıkardı`);
+      gameWin(gSlot.res, bet, top === 3 ? (reels[0] === "💎" ? PAY.slotDiamond : PAY.slotTriple) : top === 2 ? PAY.slotPair : 0, r, `🎰 ${name} slotta ${r} çıkardı`);
     }, 1000);
   };
-  const gCoin = gameCard("🪙", "Yazı-Tura", "bil, 2x", [["Yazı", "yazı"], ["Tura", "tura"]]);
+  const gCoin = gameCard("🪙", "Yazı-Tura", `bil, ${PAY.coin}x`, [["Yazı", "yazı"], ["Tura", "tura"]]);
   gCoin.box.onclick = (e) => {
     const ch = e.target.dataset.choice, bet = gameBet;
     if (!ch || !spend(bet)) return;
     const r = Math.random() < 0.5 ? "yazı" : "tura";
-    gameWin(gCoin.res, bet, r === ch ? 2 : 0, r === "yazı" ? "Yazı geldi" : "Tura geldi", `🪙 ${name} yazı-turada ${r} bildi`);
+    gameWin(gCoin.res, bet, r === ch ? PAY.coin : 0, r === "yazı" ? "Yazı geldi" : "Tura geldi", `🪙 ${name} yazı-turada ${r} bildi`);
   };
-  const gDice = gameCard("🎲", "Zar", "tam sayı 5x · alt/üst 2x", [..."123456"].map((n) => [n, n]).concat([["Alt 1-3", "low"], ["Üst 4-6", "high"]]));
+  const gDice = gameCard("🎲", "Zar", `tam sayı ${PAY.diceExact}x · alt/üst ${PAY.diceSide}x`, [..."123456"].map((n) => [n, n]).concat([["Alt 1-3", "low"], ["Üst 4-6", "high"]]));
   gDice.box.onclick = (e) => {
     const ch = e.target.dataset.choice, bet = gameBet;
     if (!ch || !spend(bet)) return;
     const n = rnd(6) + 1;
-    const mult = ch === String(n) ? 5 : (ch === "low" && n <= 3) || (ch === "high" && n >= 4) ? 2 : 0;
+    const mult = ch === String(n) ? PAY.diceExact : (ch === "low" && n <= 3) || (ch === "high" && n >= 4) ? PAY.diceSide : 0;
     gDice.pic.textContent = "⚀⚁⚂⚃⚄⚅"[n - 1];
     gameWin(gDice.res, bet, mult, `${n} geldi`, `🎲 ${name} zarda ${n} attı`);
   };
