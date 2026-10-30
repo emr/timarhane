@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.30">
+<meta name="app-version" content="2026-10-30.31">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -93,7 +93,17 @@
   @keyframes stinkWob { from { margin-left: -2vw; rotate: -12deg; } to { margin-left: 2vw; rotate: 12deg; } }
   .sndnote { position: fixed; left: 50%; bottom: 1rem; translate: -50% 0; z-index: 51; background: rgba(0,0,0,.8); color: #fff; padding: .4rem .8rem; border-radius: 8px; font-size: 14px; pointer-events: none; }
   .sfx { color: var(--muted); font-size: 14px; }
-  .tile .netq { position: absolute; top: .45rem; left: 2.3rem; font-size: 11px; color: #fff; background: rgba(0, 0, 0, .55); padding: .05rem .35rem; border-radius: 4px; cursor: default; }
+  .tile .netq { position: absolute; top: .45rem; left: 2.3rem; display: flex; align-items: flex-end; gap: 2px; height: 14px; background: rgba(0, 0, 0, .55); padding: .15rem .3rem; border-radius: 4px; cursor: default; }
+  .tile .netq[hidden] { display: none; }
+  .tile .netq i { width: 3px; border-radius: 1px; background: rgba(255, 255, 255, .25); }
+  .tile .netq i:nth-child(1) { height: 25%; } .tile .netq i:nth-child(2) { height: 50%; } .tile .netq i:nth-child(3) { height: 75%; } .tile .netq i:nth-child(4) { height: 100%; }
+  .tile .netq.l4 i { background: var(--green); }
+  .tile .netq.l3 i:nth-child(-n+3), .tile .netq.l2 i:nth-child(-n+2) { background: var(--gold); }
+  .tile .netq.l1 i:nth-child(1) { background: var(--red); }
+  /* tile actions (📍 and the moderation bar) only show on hover; always visible on touch screens */
+  .tile .pinme:not(.on), .tile .modbar { opacity: 0; transition: opacity .15s; }
+  .tile:hover .pinme, .tile:hover .modbar { opacity: 1; }
+  @media (hover: none) { .tile .pinme:not(.on), .tile .modbar { opacity: 1; } }
   .tile .modbar { position: absolute; top: .4rem; right: .4rem; display: flex; gap: .25rem; }
   .tile .modbar button { padding: .1rem .35rem; font-size: 13px; }
   .tile.modhidden video { visibility: hidden; }
@@ -310,6 +320,7 @@
     pc.ondatachannel = (e) => wireImages(peer, e.channel); // images from people who called you
     tile.append(modBar(peerName));
     peer.netq = Object.assign(document.createElement("span"), { className: "netq", hidden: true });
+    peer.netq.innerHTML = "<i></i><i></i><i></i><i></i>";
     tile.append(peer.netq);
     for (const track of localStream.getTracks()) pc.addTrack(track, localStream);
     pc.ontrack = (e) => {
@@ -331,6 +342,12 @@
     return peer;
   }
 
+  // Connection quality as 1-4 signal bars: 4 good, 3/2 average (one or more soft limits hit), 1 poor.
+  function netLevel(rtt, loss, fps) {
+    if ((rtt ?? 0) > 400 || (loss ?? 0) > 8 || (fps != null && fps < 8)) return 1;
+    const soft = ((rtt ?? 0) > 150) + ((loss ?? 0) > 2) + (fps != null && fps < 15);
+    return soft === 0 ? 4 : soft === 1 ? 3 : 2;
+  }
   // Connection quality badge on remote tiles: one timer polls getStats() for every peer.
   setInterval(() => {
     for (const p of peers.values()) {
@@ -352,9 +369,7 @@
           if (lost + recv > 0) loss = Math.max(0, lost) / (lost + recv) * 100;
         }
         const relay = local?.candidateType === "relay" || remote?.candidateType === "relay";
-        const bad = (rtt ?? 0) > 400 || (loss ?? 0) > 8 || (fps != null && fps < 8);
-        const mid = (rtt ?? 0) > 150 || (loss ?? 0) > 2 || (fps != null && fps < 15);
-        p.netq.textContent = (bad ? "🔴" : mid ? "🟡" : "🟢") + (relay ? " relay" : " direct");
+        p.netq.className = "netq l" + netLevel(rtt, loss, fps);
         p.netq.title = [rtt != null && `RTT ${rtt} ms`, loss != null && `kayıp %${loss.toFixed(1)}`, fps != null && `${Math.round(fps)} fps`, relay ? "relay (TURN)" : "direct"].filter(Boolean).join(" · ");
         p.netq.hidden = false;
       }).catch(() => {});
