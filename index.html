@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.54">
+<meta name="app-version" content="2026-10-30.55">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -566,7 +566,7 @@
 {"id": 72, "title": "geçmişe gittikçe eski mesajlar yüklensin", "by": "emo", "status": "done"},
 {"id": 73, "title": "envanter özelliği: satın alınanlar kullanılmaya hazır olarak beklesin", "by": "emo", "status": "done"},
 {"id": 74, "title": "Order book should be persistent", "by": "host", "status": "done"},
-{"id": 75, "title": "ekran paylaşımı yeni bir video çerçevesinde görünsün kamera yayını kesilmesin", "by": "emo", "status": "doing"}
+{"id": 75, "title": "ekran paylaşımı yeni bir video çerçevesinde görünsün kamera yayını kesilmesin", "by": "emo", "status": "done"}
 ]</script>
 <script id="chat-history" type="application/json">[]</script>
 <script id="ex-log" type="application/json">[]</script>
@@ -660,6 +660,7 @@
     tile.append(peer.netq);
     for (const track of localStream.getTracks()) pc.addTrack(track, localStream);
     pc.ontrack = (e) => {
+      if (e.transceiver?.mid != null && e.transceiver.mid === peer.screenMid) { peer.screenTrack = e.track; return syncScreens(); }
       if (video.srcObject !== e.streams[0]) {
         video.srcObject = e.streams[0];
         // Browsers may block sound before the first click: play muted, unmute on the first click.
@@ -717,14 +718,17 @@
     if (!peer) return;
     peer.pc.close();
     peer.tile.remove();
+    peer.screenTile?.remove();
     peers.delete(id);
   }
 
   async function callPeer(id, peerName) {
     const peer = createPeer(id, peerName), { pc } = peer;
     wireImages(peer, pc.createDataChannel("img")); // made before the offer so the offer includes it
+    peer.screenTx = pc.addTransceiver(screenTrack || "video", { direction: "sendrecv" }); // spare slot for a shared screen (kanban #75)
     await pc.setLocalDescription(await pc.createOffer());
-    send({ type: "signal", to: id, data: { sdp: pc.localDescription } });
+    peer.screenMid = peer.screenTx.mid;
+    send({ type: "signal", to: id, data: { sdp: pc.localDescription, screenMid: peer.screenMid } });
   }
 
   async function handleSignal({ from, name: peerName, data }) {
@@ -739,9 +743,13 @@
     if (data.sdp?.type === "offer") {
       if (mod.kick.has(peerName)) return;
       peer ??= createPeer(from, peerName);
+      if (data.screenMid != null) peer.screenMid = data.screenMid;
       await peer.pc.setRemoteDescription(data.sdp);
+      peer.screenTx = peer.pc.getTransceivers().find((t) => t.mid != null && t.mid === peer.screenMid);
+      if (peer.screenTx) peer.screenTx.direction = "sendrecv"; // so we can send our screen back on it too
       await peer.pc.setLocalDescription(await peer.pc.createAnswer());
       send({ type: "signal", to: from, data: { sdp: peer.pc.localDescription } });
+      if (screenTrack) peer.screenTx?.sender.replaceTrack(screenTrack).catch(() => {}); // late joiner sees our share
     } else if (data.sdp?.type === "answer" && peer) {
       await peer.pc.setRemoteDescription(data.sdp);
     } else {
@@ -791,7 +799,7 @@
     shareBtn.hidden = false;
     send({ type: "join-call" });
     // After a reload you are no longer sharing, even if the saved history says so.
-    if (sharingName === name) send({ type: "chat", text: `🖥️ ${name} stopped sharing\u2063share:off` });
+    if (sharers.has(name)) send({ type: "chat", text: `🖥️ ${name} stopped sharing\u2063share:off` });
   }
 
   function leaveCall(notifyServer) {
@@ -1379,6 +1387,7 @@
       if (mod.kick.has(p.name)) { removePeer(id); continue; }
       p.video.muted = mod.mute.has(p.name);
       p.tile.classList.toggle("modhidden", mod.hide.has(p.name));
+      p.screenTile?.classList.toggle("modhidden", mod.hide.has(p.name));
     }
     if (mod.mute.has(name)) localStream?.getAudioTracks().forEach((t) => (t.enabled = false));
     if (mod.hide.has(name)) localStream?.getVideoTracks().forEach((t) => (t.enabled = false));
@@ -1465,7 +1474,7 @@
     if (now - lastSwitch < 2000 && stageTiles.length && stageTiles.every((t) => t.isConnected)) tiles = [...stageTiles];
     // A shared screen always takes the big view.
     const shareTile = sharingName && (sharingName === name ? document.querySelector("#videos .tile.self.sharing")
-      : [...peers.values()].find((p) => p.name === sharingName)?.tile);
+      : [...peers.values()].find((p) => p.name === sharingName)?.screenTile);
     if (shareTile?.isConnected) tiles = [shareTile];
     // A video pinned by the moderator beats everything.
     const pinTile = pinnedName && (pinnedName === name ? document.querySelector("#videos .tile.self")
@@ -1536,23 +1545,26 @@
     else videosEl.scrollBy({ left: videosEl.clientWidth - 40, behavior: "smooth" });
   };
 
-  // ---- screen sharing: your camera is swapped for your screen, and the big view shows it ----
+  // ---- screen sharing (kanban #75): the screen is a second video with its own "🖥️ name" tile and the camera keeps running.
+  // Every connection is opened with a spare video slot (screenTx), so start/stop only swaps that slot's track: no renegotiation.
+  // Tiles follow the share:on/off chat markers; the big view shows the latest shared screen. ----
   const SHARE_RE = /\u2063share:(on|off)$/;
-  let sharingName = null, screenTrack = null, camTrack = null;
+  let sharingName = null, screenTrack = null, myScreenTile = null;
+  const sharers = new Set();
   const shareBtn = $("shareBtn");
   async function startShare() {
-    camTrack = localStream?.getVideoTracks()[0];
-    if (!navigator.mediaDevices.getDisplayMedia || !camTrack) {
-      notice.textContent = "Screen sharing needs a desktop browser and a camera connection.";
+    if (!navigator.mediaDevices.getDisplayMedia) {
+      notice.textContent = "Screen sharing needs a desktop browser.";
       return;
     }
     let screen;
     try { screen = await navigator.mediaDevices.getDisplayMedia({ video: true }); } catch { return; }
     screenTrack = screen.getVideoTracks()[0];
-    swapVideo(screenTrack, camTrack);
+    screenTrack.contentHint = "detail"; // keep text sharp rather than smooth
+    for (const p of peers.values()) p.screenTx?.sender.replaceTrack(screenTrack).catch(() => {});
     screenTrack.onended = stopShare; // the browser's own "Stop sharing" button
     shareBtn.textContent = "🖥️ Stop sharing";
-    document.querySelector("#videos .tile.self")?.classList.add("sharing");
+    syncScreens();
     send({ type: "chat", text: `🖥️ ${name} started sharing their screen\u2063share:on` });
   }
   function stopShare() {
@@ -1561,16 +1573,30 @@
     screenTrack = null;
     t.onended = null;
     t.stop();
-    swapVideo(camTrack, t);
+    for (const p of peers.values()) p.screenTx?.sender.replaceTrack(null).catch(() => {});
     shareBtn.textContent = "🖥️ Share screen";
-    document.querySelector("#videos .tile.self")?.classList.remove("sharing");
+    syncScreens();
     send({ type: "chat", text: `🖥️ ${name} stopped sharing\u2063share:off` });
   }
-  // Put newTrack where oldTrack was, in the local stream and in every connection.
-  function swapVideo(newTrack, oldTrack) {
-    localStream.removeTrack(oldTrack);
-    localStream.addTrack(newTrack);
-    for (const p of peers.values()) p.pc.getSenders().find((x) => x.track === oldTrack)?.replaceTrack(newTrack);
+  // Your own screen tile while you share; a peer's while their share:on marker stands and their screen video has arrived.
+  function syncScreens() {
+    if (screenTrack && !myScreenTile) {
+      const s = makeTile(`🖥️ ${name} (you)`, true);
+      s.tile.classList.add("sharing");
+      s.video.srcObject = new MediaStream([screenTrack]);
+      myScreenTile = s.tile;
+    } else if (!screenTrack && myScreenTile) { myScreenTile.remove(); myScreenTile = null; }
+    for (const p of peers.values()) {
+      const want = sharers.has(p.name) && p.screenTrack;
+      if (want && !p.screenTile) {
+        const s = makeTile(`🖥️ ${p.name}`, false);
+        s.video.muted = true; // video only
+        s.video.srcObject = new MediaStream([p.screenTrack]);
+        s.video.play().catch(() => {});
+        s.tile.classList.toggle("modhidden", mod.hide.has(p.name));
+        p.screenTile = s.tile;
+      } else if (!want && p.screenTile) { p.screenTile.remove(); p.screenTile = null; }
+    }
   }
   shareBtn.onclick = () => (screenTrack ? stopShare() : startShare());
   $("fullBtn").onclick = () => (document.fullscreenElement ? document.exitFullscreen() : stage.requestFullscreen?.());
@@ -1801,8 +1827,10 @@
     if (bo) return renderBoost(m, Number(bo[2]), !!bo[1]);
     const sh = SHARE_RE.exec(m.text);
     if (sh) {
-      if (sh[1] === "on") sharingName = m.from;
-      else if (sharingName === m.from) sharingName = null;
+      sharers.delete(m.from);
+      if (sh[1] === "on") sharers.add(m.from);
+      sharingName = [...sharers].pop() ?? null; // the latest sharer gets the big view
+      syncScreens();
       add([timeEl(m.at), document.createTextNode(m.text.replace(SHARE_RE, ""))], "sfx");
       return;
     }
