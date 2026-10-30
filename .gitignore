@@ -4,3 +4,4 @@ history.jsonl
 *.tmp
 *.kanban-tmp
 .DS_Store
+.claude/
