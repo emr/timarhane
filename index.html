@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.52">
+<meta name="app-version" content="2026-10-30.53">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -73,6 +73,10 @@
   #sfxPanel[hidden] { display: none; }
   #marketPanel, #econPanel, #gamePanel { position: fixed; inset: 0; z-index: 40; background: var(--overlay); display: flex; align-items: center; justify-content: center; }
   #marketPanel[hidden], #econPanel[hidden], #gamePanel[hidden] { display: none; }
+  #invPanel { position: fixed; inset: 0; z-index: 40; background: var(--overlay); display: flex; align-items: center; justify-content: center; } #invPanel[hidden] { display: none; }
+  #invBox { background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 14px; padding: 1rem 1.2rem; width: min(720px, 94vw); max-height: 88vh; overflow: auto; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+  #invBox .mhead { display: flex; align-items: center; gap: .6rem; margin-bottom: .6rem; } #invBox .mhead h3 { margin: 0; flex: 1; }
+  #invBadge { background: var(--gold); color: #000; border-radius: 9px; padding: 0 .4rem; font-size: 11px; margin-left: .3rem; } #invBadge:empty { display: none; } #meInv { cursor: pointer; }
   #coins, #meCoins { cursor: pointer; }
   #econBox { width: min(480px, 94vw) !important; line-height: 1.5; }
   #econBox ul { margin: .2rem 0 .6rem; padding-left: 1.2rem; }
@@ -418,7 +422,7 @@
 </head>
 <body>
 <h1>wstest chat</h1>
-<div id="me"><span id="meName" title="Click to rename"></span><span id="meCoins"></span><span id="meAv"></span><span id="meDone" title="Your finished kanban cards"></span></div>
+<div id="me"><span id="meName" title="Click to rename"></span><span id="meCoins"></span><span id="meAv"></span><span id="meDone" title="Your finished kanban cards"></span><span id="meInv" title="Inventory">🎒</span></div>
 <div id="ytToast" hidden>🎬 A movie is playing — <button type="button" id="ytJoin">Join</button><button type="button" id="ytToastX" title="Dismiss">✖</button></div><div id="cinema" hidden><div class="bar"><b>🎬 Cinema</b><button type="button" id="cinemaClose" title="Close">✖</button></div><div id="ytbox"></div></div>
 <div id="viewer" hidden title="Click or press Esc to close"><img alt=""></div>
 <div id="status">connecting…</div>
@@ -445,7 +449,7 @@
 </div>
 <div id="chatcol">
 <div id="log"></div>
-<form id="f"><input id="t" autocomplete="off" placeholder="Say something" autofocus><button>Send</button><button type="button" id="imgBtn" title="Send an image to everyone in the call (or paste one into the message box)">🖼️ Image</button><div class="row2"><button type="button" id="giftBtn">🎁 Gift</button><button type="button" id="sfxBtn">🔊 Sound</button><button type="button" id="nudgeBtn" title="Shake everyone's screen (like MSN)">📳 Nudge</button><button type="button" id="marketBtn">🛒 Market</button><button type="button" id="gameBtn">🎮 Games</button><button type="button" id="bankBtn">🏛️ Bank</button><span id="coins" title="Your coins"></span><input type="file" id="imgFile" accept="image/*" hidden></div></form>
+<form id="f"><input id="t" autocomplete="off" placeholder="Say something" autofocus><button>Send</button><button type="button" id="imgBtn" title="Send an image to everyone in the call (or paste one into the message box)">🖼️ Image</button><div class="row2"><button type="button" id="giftBtn">🎁 Gift</button><button type="button" id="sfxBtn">🔊 Sound</button><button type="button" id="nudgeBtn" title="Shake everyone's screen (like MSN)">📳 Nudge</button><button type="button" id="marketBtn">🛒 Market</button><button type="button" id="invBtn">🎒 Inventory<span id="invBadge"></span></button><button type="button" id="gameBtn">🎮 Games</button><button type="button" id="bankBtn">🏛️ Bank</button><span id="coins" title="Your coins"></span><input type="file" id="imgFile" accept="image/*" hidden></div></form>
 <div id="sfxPanel" hidden></div>
 <div id="marketPanel" hidden>
   <div id="marketBox" role="dialog" aria-label="Market">
@@ -456,6 +460,12 @@
     <div class="mgrid" id="mGiftList"></div>
     <h4>✨ Items</h4>
     <div class="mgrid" id="mItemList"></div>
+  </div>
+</div>
+<div id="invPanel" hidden>
+  <div id="invBox" role="dialog" aria-label="Inventory">
+    <div class="mhead"><h3>🎒 Inventory</h3><button type="button" id="invClose" title="Close">✖</button></div>
+    <div class="mgrid" id="invList"></div>
   </div>
 </div>
 <div id="gamePanel" hidden>
@@ -1062,18 +1072,49 @@
     } catch (err) { console.warn("sound failed", err); }
   }
   let myLastBomb = 0, myRapidUntil = 0;
-  $("marketList").append(...Object.entries(BOMBS).map(([id, bm]) => mcard(bm.emoji, bm.name, bm.coins, () => {
+  // ---- 🎒 inventory (kanban #73): market "Buy" pays and stores the item (localStorage "inv": {key: count}); "Use" fires the effect ----
+  const INV = {}; // key -> { emoji, name, use() -> true if used }
+  const invGet = () => { try { return JSON.parse(localStorage.getItem("inv") || "{}"); } catch { return {}; } };
+  function invAdd(key, d) {
+    const v = invGet(); v[key] = (v[key] || 0) + d; if (v[key] <= 0) delete v[key];
+    localStorage.setItem("inv", JSON.stringify(v)); paintInv();
+  }
+  const buyToInv = (key, cost) => () => {
+    if (!spend(cost)) return;
+    invAdd(key, 1); add([document.createTextNode(`🎒 ${INV[key].emoji} ${INV[key].name} added to your inventory`)], "sys");
+  };
+  function paintInv() {
+    const v = invGet(), n = Object.keys(v).filter((k) => INV[k]).reduce((a, k) => a + v[k], 0);
+    $("invBadge").textContent = n || ""; $("meInv").textContent = `🎒 ${n}`;
+    if ($("invPanel").hidden) return;
+    const cards = Object.keys(INV).filter((k) => v[k] > 0).map((k) => {
+      const c = mcard(INV[k].emoji, INV[k].name, 0, () => { if (invGet()[k] > 0 && INV[k].use()) invAdd(k, -1); }, "Use");
+      c.querySelector(".price").textContent = `× ${v[k]}`; delete c.querySelector("button").dataset.cost;
+      return c;
+    });
+    $("invList").replaceChildren(...(cards.length ? cards : [document.createTextNode("Empty. Buy things in the 🛒 Market.")]));
+  }
+  const openInv = () => { $("invPanel").hidden = false; paintInv(); };
+  $("invBtn").onclick = () => $("invPanel").hidden ? openInv() : ($("invPanel").hidden = true);
+  $("meInv").onclick = openInv;
+  $("invClose").onclick = () => { $("invPanel").hidden = true; };
+  $("invPanel").addEventListener("click", (e) => { if (e.target === $("invPanel")) $("invPanel").hidden = true; });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("invPanel").hidden = true; });
+  window.addEventListener("storage", (e) => { if (e.key === "inv") paintInv(); });
+  for (const [id, bm] of Object.entries(BOMBS)) INV[`bomb:${id}`] = { emoji: bm.emoji, name: bm.name, use: () => {
     const wait = (Date.now() < myRapidUntil ? RAPID_COOLDOWN : BOMB_COOLDOWN) - (Date.now() - myLastBomb);
-    if (wait > 0) return alert(`Wait ${Math.ceil(wait / 1000)} s before the next bomb.`);
-    if (!spend(bm.coins)) return;
+    if (wait > 0) return alert(`Wait ${Math.ceil(wait / 1000)} s before the next bomb.`), false;
     myLastBomb = Date.now();
     send({ type: "chat", text: `${bm.emoji} ${bm.name} → everyone\u2063bomb:${id}:all` });
-  }, "Buy")));
-  const rapidCard = mcard("⚡🔁", "Rapid fire (60 s)", RAPID_COST, () => {
-    if (!spend(RAPID_COST)) return;
+    return true;
+  } };
+  INV.rapid = { emoji: "⚡🔁", name: "Rapid fire (60 s)", use: () => {
     myRapidUntil = Date.now() + RAPID_MS; paintRapid();
     send({ type: "chat", text: `⚡🔁 ${name} got Rapid fire\u2063rapid:${name}` });
-  }, "Buy");
+    return true;
+  } };
+  $("marketList").append(...Object.entries(BOMBS).map(([id, bm]) => mcard(bm.emoji, bm.name, bm.coins, buyToInv(`bomb:${id}`, bm.coins), "Buy")));
+  const rapidCard = mcard("⚡🔁", "Rapid fire (60 s)", RAPID_COST, buyToInv("rapid", RAPID_COST), "Buy");
   const paintRapid = () => {
     const left = Math.ceil((myRapidUntil - Date.now()) / 1000);
     rapidCard.querySelector(".price").textContent = left > 0 ? `⏱️ ${left} s left` : `🪙 ${RAPID_COST}`;
@@ -1103,10 +1144,12 @@
     shield: () => { localStorage.setItem("shieldUntil", Math.max(Date.now(), Number(localStorage.getItem("shieldUntil") || 0)) + SHIELD_MS); add([document.createTextNode("🛡️ Shield on: bombs, tornadoes and nudges can't touch you for 5 min.")], "sys"); },
     box: () => { const n = Math.floor(Math.random() ** 2 * 3 * ITEMS.box.coins); n ? earn(n, "🎁 mystery box") : add([document.createTextNode("🎁 The mystery box was empty 😅")], "sys"); },
   };
-  $("mItemList").append(...Object.entries(ITEMS).map(([id, it]) => mcard(it.emoji, it.name, it.coins, () => {
-    if (id === "pin" && localStorage.getItem("pinNext")) return alert("You already have an announcement waiting: send a message.");
-    if (spend(it.coins)) ITEM_BUY[id]();
-  }, "Buy")));
+  for (const [id, it] of Object.entries(ITEMS)) INV[`item:${id}`] = { emoji: it.emoji, name: it.name, use: () => {
+    if (id === "pin" && localStorage.getItem("pinNext")) return alert("You already have an announcement waiting: send a message."), false;
+    ITEM_BUY[id](); return true;
+  } };
+  $("mItemList").append(...Object.entries(ITEMS).map(([id, it]) => mcard(it.emoji, it.name, it.coins, buyToInv(`item:${id}`, it.coins), "Buy")));
+  paintInv();
   const closeMarket = () => { $("marketPanel").hidden = true; };
   $("marketBtn").onclick = () => {
     renderPeople();
