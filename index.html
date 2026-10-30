@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.49">
+<meta name="app-version" content="2026-10-30.50">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -238,6 +238,40 @@
   #ccAsk[hidden] { display: none; }
   #ccAsk .ccsec { font-weight: bold; font-variant-numeric: tabular-nums; min-width: 3em; }
   /* ===== end coin chart CSS ===== */
+  /* ---- Exchange (kanban #69): CSS ---- */
+  #exPanel { position: fixed; inset: 0; z-index: 41; background: var(--overlay); display: flex; align-items: center; justify-content: center; }
+  #exPanel[hidden] { display: none; }
+  #exBox { background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 14px; padding: 1rem 1.2rem; width: min(780px, 94vw); max-height: 88vh; overflow: auto; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+  #exBox .exhead { display: flex; align-items: center; gap: .6rem; margin-bottom: .5rem; }
+  #exBox .exhead h3 { margin: 0; flex: 1; }
+  #exBox button { width: auto; padding: .3rem .7rem; }
+  #exBal { color: var(--gold); font-weight: bold; }
+  #exLast { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; font-size: 14px; margin-bottom: .6rem; }
+  #exLast b { font-size: 1.3rem; }
+  #exLast .exup { color: var(--green); } #exLast .exdown { color: var(--red); }
+  #exSpark { width: 240px; height: 40px; overflow: visible; }
+  #exForm { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin-bottom: .4rem; }
+  #exForm input { flex: 0 0 6.5em; width: 6.5em; padding: .3rem .4rem; }
+  #exForm .exside.on[data-s="b"] { background: var(--green); color: #fff; }
+  #exForm .exside.on[data-s="s"] { background: var(--red); color: #fff; }
+  #exTotal { color: var(--muted); font-size: 13px; }
+  #exMsg { min-height: 1.3em; font-size: 13px; color: var(--warn); }
+  #exGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .9rem; }
+  @media (max-width: 700px) { #exGrid { grid-template-columns: 1fr; } }
+  #exGrid h4 { margin: .3rem 0; font-size: 14px; }
+  #exGrid table { width: 100%; border-collapse: collapse; font: 13px ui-monospace, monospace; }
+  #exGrid td { padding: .1rem .3rem; text-align: right; white-space: nowrap; }
+  #exGrid td.exl { text-align: left; overflow: hidden; text-overflow: ellipsis; max-width: 8em; }
+  #exBook tr:first-child td { text-align: right; color: var(--muted); }
+  #exBook tr[data-p] { cursor: pointer; }
+  #exBook tr[data-p]:hover { background: var(--input); }
+  #exBook .exask td:first-child, #exTrades .exs td:nth-child(2) { color: var(--red); }
+  #exBook .exbid td:first-child, #exTrades .exb td:nth-child(2) { color: var(--green); }
+  #exBook .exmid td { color: var(--muted); text-align: center; border-top: 1px dashed var(--border); border-bottom: 1px dashed var(--border); }
+  #exMine button { padding: 0 .4rem !important; }
+  #exNote { color: var(--muted); font-size: 12px; margin-top: .7rem; }
+  #exMeBal, #exCoins { cursor: pointer; }
+  /* ---- end Exchange CSS ---- */
 </style>
 <!-- ===== MSN theme + theme picker (kanban #57): CSS. The JS block is at the end of <body>. ===== -->
 <script>try { const t = localStorage.getItem("uiTheme"); if (t === "msn" || t === "msn-dark") document.documentElement.classList.add("msn"); if (t === "msn-dark") document.documentElement.classList.add("msn-dark"); } catch {} /* before first paint: no flash */</script>
@@ -2545,6 +2579,220 @@
   ccSample();
   ccTimer = setInterval(ccSample, ccEvery);
   // ===== end coin chart JS =====
+  // ---- Exchange (kanban #69): JS ----
+  // 🏦 Exchange: a 💠 WST / 🪙 coin market with limit orders. Every order and cancel is a chat line with a hidden
+  // "⁣ex:{json}" marker ({o:id,s:"b"|"s",p:price,q:qty} or {c:id}). The server relays chat to everyone in one
+  // order, so every client feeds the same ordered messages into the same pure engine (exEngine: price-time
+  // priority, trades at the resting order's price) and gets the same book and trades.
+  // Settlement is per browser (honour system): placing an order escrows the funds here (buy: price x qty coins,
+  // sell: qty WST); fills, cancels and expiry of my own orders (ids kept in localStorage "exMine") move funds once
+  // (handled event ids in "exSettled"; on a browser's first load the existing ones are just marked).
+  // Catch: the page only embeds the last 200 chat messages, so older orders drop out of history. Orders therefore
+  // expire 30 min after they were placed (by message time: every chat message advances the engine clock), so the
+  // book doesn't depend on missing history unless 200+ messages are sent within 30 minutes.
+  // ex-engine start
+  function exEngine(EXP = 30 * 60000) {
+    const bids = [], asks = [], trades = [], ids = new Set(); // bids: highest first, asks: lowest first; FIFO within a price
+    let seq = 0, now = 0;
+    const int = (v) => Number.isInteger(v) && v >= 1 && v <= 1e6;
+    const drop = (book, i, k, out) => { const [o] = book.splice(i, 1); out.push({ k, o: { ...o } }); };
+    function tick(at, out = []) { // advance the clock (message time) and expire old resting orders
+      if (!(at > now)) return out;
+      now = at;
+      for (const book of [bids, asks]) for (let i = 0; i < book.length;) if (book[i].at + EXP <= now) drop(book, i, "expire", out); else i++;
+      return out;
+    }
+    function apply(m) { // m = { from, at, text } (a chat message); returns the events it caused, in order
+      const out = tick(Number(m.at)), i = typeof m.text === "string" ? m.text.indexOf("⁣ex:") : -1;
+      if (i < 0) return out;
+      let d; try { d = JSON.parse(m.text.slice(i + 4)); } catch { return out; }
+      if (!d || typeof d !== "object") return out;
+      if (typeof d.c === "string") { // cancel: only the order's owner (same chat name) can cancel it
+        for (const book of [bids, asks]) { const j = book.findIndex((o) => o.id === d.c && o.from === m.from); if (j >= 0) drop(book, j, "cancel", out); }
+        return out;
+      }
+      if (typeof d.o !== "string" || d.o.length > 80 || ids.has(d.o) || (d.s !== "b" && d.s !== "s") || !int(d.p) || !int(d.q)) return out;
+      ids.add(d.o);
+      const o = { id: d.o, from: m.from, side: d.s, px: d.p, qty: d.q, left: d.q, at: now, seq: ++seq }, buy = o.side === "b", opp = buy ? asks : bids;
+      out.push({ k: "place", o: { ...o } });
+      while (o.left > 0 && opp.length && (buy ? opp[0].px <= o.px : opp[0].px >= o.px)) {
+        const r = opp[0], q = Math.min(o.left, r.left), b = buy ? o : r, s = buy ? r : o;
+        o.left -= q; r.left -= q;
+        const t = { id: `${o.id}>${r.id}`, at: now, px: r.px, qty: q, buyId: b.id, sellId: s.id, buyer: b.from, seller: s.from, side: o.side };
+        trades.push(t); if (trades.length > 500) trades.shift();
+        out.push({ k: "fill", t: { ...t } });
+        if (!r.left) opp.shift();
+      }
+      if (o.left > 0) { const book = buy ? bids : asks; let j = 0; while (j < book.length && (buy ? book[j].px >= o.px : book[j].px <= o.px)) j++; book.splice(j, 0, o); }
+      return out;
+    }
+    const agg = (book) => book.reduce((a, o) => { const l = a[a.length - 1]; if (l && l[0] === o.px) l[1] += o.left; else a.push([o.px, o.left]); return a; }, []);
+    return { apply, tick, bids, asks, trades, depth: () => ({ bids: agg(bids), asks: agg(asks) }),
+      snapshot: () => JSON.stringify({ bids: bids.map((o) => [o.id, o.px, o.left]), asks: asks.map((o) => [o.id, o.px, o.left]), trades }) };
+  }
+  // ex-engine end
+  const EX_SYM = "💠", EX_TICK = "WST", EX_START = 100, EX_EXP = 30 * 60000, EX_MARK = "⁣ex:";
+  const ex = exEngine(EX_EXP);
+  const exGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+  const exFirst = localStorage.getItem("exSettled") === null;
+  let exReplay = true, exWst = Number(localStorage.getItem("exWst") ?? EX_START), exSide = "b";
+  const exReadWst = () => (exWst = Number(localStorage.getItem("exWst") ?? exWst));
+  function exAddWst(n) { exWst = exReadWst() + n; localStorage.setItem("exWst", exWst); exPaintBal(); }
+  function exAddCoins(n) { if (!n) return; coins = Number(localStorage.getItem("coins") ?? coins) + n; localStorage.setItem("coins", coins); paintCoins(); }
+  // ---- settlement of my own orders (once per event id, also across reloads and tabs) ----
+  function exSettle(ev) {
+    const mine = exGet("exMine", {});
+    if (ev.k === "place") { if (mine[ev.o.id] && !mine[ev.o.id].seen) { mine[ev.o.id].seen = 1; localStorage.setItem("exMine", JSON.stringify(mine)); } return; }
+    const key = ev.k === "fill" ? "f:" + ev.t.id : "x:" + ev.o.id, done = exGet("exSettled", []);
+    if (done.includes(key)) return;
+    done.push(key); localStorage.setItem("exSettled", JSON.stringify(done.slice(-3000)));
+    if (exReplay && exFirst) return; // first load in this browser: existing events count as settled
+    if (ev.k === "fill") {
+      const t = ev.t, b = mine[t.buyId], s = mine[t.sellId];
+      if (b) { exAddWst(t.qty); exAddCoins((b.px - t.px) * t.qty); b.left -= t.qty; } // escrow was b.px each: refund the price improvement
+      if (s) { exAddCoins(t.px * t.qty); s.left -= t.qty; }
+      for (const id of [t.buyId, t.sellId]) if (mine[id] && mine[id].left <= 0) delete mine[id];
+    } else if (mine[ev.o.id]) { // cancel or expire: refund what is still escrowed
+      const o = mine[ev.o.id];
+      if (o.side === "b") exAddCoins(o.px * ev.o.left); else exAddWst(ev.o.left);
+      delete mine[ev.o.id];
+    }
+    localStorage.setItem("exMine", JSON.stringify(mine));
+  }
+  function exFeed(m, live) {
+    const evs = ex.apply(m);
+    if (!evs.length) return;
+    evs.forEach(exSettle);
+    if (live) for (const e of evs) if (e.k === "fill") add([timeEl(e.t.at), document.createTextNode(`🤝 Trade: ${e.t.qty} ${EX_TICK} @ ${e.t.px} 🪙 (${e.t.seller} → ${e.t.buyer})`)], "sfx");
+    exPaint();
+  }
+  // an order whose chat line never came back (sent while the connection dropped) or whose history is gone:
+  // after the expiry time, refund what this browser still has escrowed for it
+  function exLostCheck() {
+    const mine = exGet("exMine", {}), open = new Set([...ex.bids, ...ex.asks].map((o) => o.id));
+    let changed = false;
+    for (const [id, o] of Object.entries(mine)) {
+      if (open.has(id) || Date.now() - o.at < EX_EXP + 60000) continue;
+      if (o.side === "b") exAddCoins(o.px * o.left); else exAddWst(o.left);
+      delete mine[id]; changed = true;
+      add([document.createTextNode(`🏦 Lost order refunded: ${o.side === "b" ? o.px * o.left + " 🪙" : o.left + " " + EX_TICK}`)], "sys");
+    }
+    if (changed) { localStorage.setItem("exMine", JSON.stringify(mine)); exPaint(); }
+  }
+  // ---- placing and cancelling ----
+  const exSay = (s) => { if ($("exMsg")) $("exMsg").textContent = s; };
+  function exPlace(side, px, qty) {
+    if (!Number.isInteger(px) || !Number.isInteger(qty) || px < 1 || qty < 1 || px > 1e6 || qty > 1e6) return exSay("Price and amount must be whole numbers ≥ 1.");
+    if (ws?.readyState !== 1) return exSay("Not connected.");
+    exReadWst(); coins = Number(localStorage.getItem("coins") ?? coins);
+    if (side === "b" && coins < px * qty) return exSay(`Not enough coins: you need ${px * qty} 🪙, you have ${coins}.`);
+    if (side === "s" && exWst < qty) return exSay(`Not enough ${EX_TICK}: you need ${qty}, you have ${exWst}.`);
+    const id = `${name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, mine = exGet("exMine", {});
+    if (side === "b") exAddCoins(-px * qty); else exAddWst(-qty); // escrow
+    mine[id] = { side, px, qty, left: qty, at: Date.now() };
+    localStorage.setItem("exMine", JSON.stringify(mine));
+    send({ type: "chat", text: `${side === "b" ? "📈" : "📉"} ${name} placed a ${side === "b" ? "buy" : "sell"} order: ${qty} ${EX_TICK} @ ${px}${EX_MARK}${JSON.stringify({ o: id, s: side, p: px, q: qty })}` });
+    exSay("");
+  }
+  function exCancel(o) {
+    send({ type: "chat", text: `✖️ ${name} cancelled a ${o.side === "b" ? "buy" : "sell"} order: ${o.left} ${EX_TICK} @ ${o.px}${EX_MARK}${JSON.stringify({ c: o.id })}` });
+  }
+  // ---- ui: 🏦 button, balances next to the coins, the panel ----
+  const exBtn = document.createElement("button");
+  exBtn.type = "button"; exBtn.id = "exBtn"; exBtn.textContent = "🏦 Exchange";
+  $("coins").before(exBtn);
+  const exCoins = document.createElement("span"), exMeBal = document.createElement("span");
+  exCoins.id = "exCoins"; exMeBal.id = "exMeBal"; exCoins.title = exMeBal.title = `Your ${EX_TICK} (click: 🏦 Exchange)`;
+  $("coins").after(exCoins); $("meCoins").after(exMeBal);
+  addEventListener("DOMContentLoaded", () => $("meCoins").after(exMeBal)); // keep it right next to the coins (later scripts add a ⚙️ there)
+  const exPanel = document.createElement("div");
+  exPanel.id = "exPanel"; exPanel.hidden = true;
+  exPanel.innerHTML = `<div id="exBox" role="dialog" aria-label="Exchange">
+    <div class="exhead"><h3>🏦 Exchange · ${EX_SYM} ${EX_TICK} / 🪙</h3><span id="exBal"></span><button type="button" id="exClose" title="Close">✖</button></div>
+    <div id="exLast"></div>
+    <form id="exForm"><button type="button" class="exside on" data-s="b">Buy</button><button type="button" class="exside" data-s="s">Sell</button>
+      <input id="exQty" type="number" min="1" step="1" value="10" title="Amount (${EX_TICK})"><span>${EX_TICK} @</span>
+      <input id="exPx" type="number" min="1" step="1" value="10" title="Price per ${EX_TICK} (coins)"><span>🪙 each</span>
+      <button id="exGo">Place order</button><span id="exTotal"></span></form>
+    <div id="exMsg"></div>
+    <div id="exGrid"><div><h4>📖 Order book</h4><table id="exBook"></table></div>
+      <div><h4>🧾 My open orders</h4><table id="exMine"></table></div>
+      <div><h4>🕒 Recent trades</h4><table id="exTrades"></table></div></div>
+    <div id="exNote">Limit orders: a buy reserves price × amount coins, a sell reserves the ${EX_TICK}. Trades happen at the resting order's price; a better price is refunded.
+      Orders expire after 30 minutes (the page only keeps the last 200 chat messages). Balances live in this browser only (honour system). Click a book row to copy its price.</div></div>`;
+  document.body.append(exPanel);
+  const exEl = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; };
+  const exRow = (cls, cells, p) => { const tr = exEl("tr", cls, ...cells.map((c) => c instanceof Node ? exEl("td", "", c) : exEl("td", typeof c === "string" && c && isNaN(c) ? "exl" : "", String(c)))); if (p) tr.dataset.p = p; return tr; };
+  const exHm = (at) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  function exPaintBal() {
+    exReadWst();
+    exCoins.textContent = exMeBal.textContent = `${EX_SYM} ${exWst}`;
+    if (!exPanel.hidden) $("exBal").textContent = `🪙 ${Number(localStorage.getItem("coins") ?? coins)} · ${EX_SYM} ${exWst}`;
+  }
+  function exSpark(px) {
+    if (px.length < 2) return "";
+    const W = 240, H = 40, lo = Math.min(...px), hi = Math.max(...px), x = (i) => (i / (px.length - 1)) * W, y = (v) => hi === lo ? H / 2 : H - 3 - ((v - lo) / (hi - lo)) * (H - 6);
+    const pts = px.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+    return `<svg id="exSpark" viewBox="0 0 ${W} ${H}" role="img" aria-label="Last ${px.length} trade prices, ${lo} to ${hi}"><polyline points="${pts}" fill="none" stroke="var(--gold)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`
+      + px.map((v, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="${i === px.length - 1 ? 4 : 6}" fill="${i === px.length - 1 ? "var(--gold)" : "transparent"}"><title>${v} 🪙</title></circle>`).join("") + "</svg>";
+  }
+  function exPaint() {
+    exPaintBal();
+    if (exPanel.hidden) return;
+    const tr = ex.trades, last = tr[tr.length - 1], prev = tr[tr.length - 2];
+    $("exLast").innerHTML = last ? `<span>Last price</span><b>${last.px} 🪙</b>${prev && prev.px !== last.px ? `<span class="${last.px > prev.px ? "exup" : "exdown"}">${last.px > prev.px ? "▲" : "▼"} ${Math.abs(last.px - prev.px)}</span>` : ""}${exSpark(tr.slice(-40).map((t) => t.px))}` : "<span>No trades yet</span>";
+    const { bids, asks } = ex.depth(), N = 8;
+    $("exBook").replaceChildren(exRow("", ["Price", "Amount"]), ...asks.slice(0, N).reverse().map(([p, q]) => exRow("exask", [p, q], p)),
+      exEl("tr", "exmid", exEl("td", "", asks[0] && bids[0] ? `spread ${asks[0][0] - bids[0][0]}` : "—")), ...bids.slice(0, N).map(([p, q]) => exRow("exbid", [p, q], p)));
+    $("exBook").querySelector(".exmid td").colSpan = 2;
+    const mine = exGet("exMine", {}), my = [...ex.bids, ...ex.asks].filter((o) => o.from === name || mine[o.id]).sort((a, b) => b.seq - a.seq);
+    $("exMine").replaceChildren(...(my.length ? my.map((o) => {
+      const b = exEl("button", "", "✖"); b.type = "button"; b.title = "Cancel"; b.disabled = o.from !== name; b.onclick = () => exCancel(o);
+      return exRow(o.side === "b" ? "exb" : "exs", [`${o.side === "b" ? "Buy" : "Sell"}${Date.now() - o.at >= EX_EXP ? " ⌛" : ""}`, `${o.left}/${o.qty}`, `@${o.px}`, b]);
+    }) : [exRow("", ["none"])]));
+    $("exTrades").replaceChildren(...(tr.length ? tr.slice(-12).reverse().map((t) => exRow(t.side === "b" ? "exb" : "exs", [exHm(t.at), t.px, t.qty, `${t.seller}→${t.buyer}`])) : [exRow("", ["none"])]));
+    const q = Number($("exQty").value), p = Number($("exPx").value);
+    $("exTotal").textContent = q > 0 && p > 0 ? `= ${q * p} 🪙` : "";
+    $("exGo").textContent = exSide === "b" ? "Place buy order" : "Place sell order";
+  }
+  function exOpen() {
+    exPanel.hidden = false;
+    const last = ex.trades[ex.trades.length - 1];
+    if (last && !$("exPx").dataset.touched) $("exPx").value = last.px;
+    exPaint();
+  }
+  const exClose = () => { exPanel.hidden = true; };
+  exBtn.onclick = () => (exPanel.hidden ? exOpen() : exClose());
+  exCoins.onclick = exMeBal.onclick = exOpen;
+  $("exClose").onclick = exClose;
+  exPanel.addEventListener("click", (e) => {
+    if (e.target === exPanel) return exClose();
+    const s = e.target.closest(".exside"), row = e.target.closest("#exBook tr[data-p]");
+    if (s) { exSide = s.dataset.s; exPanel.querySelectorAll(".exside").forEach((x) => x.classList.toggle("on", x === s)); exPaint(); }
+    if (row) { $("exPx").value = row.dataset.p; $("exPx").dataset.touched = 1; exPaint(); }
+  });
+  $("exForm").addEventListener("input", (e) => { if (e.target.id === "exPx") e.target.dataset.touched = 1; exPaint(); });
+  $("exForm").onsubmit = (e) => { e.preventDefault(); exPlace(exSide, Number($("exPx").value), Number($("exQty").value)); };
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !exPanel.hidden) exClose(); });
+  // ---- feed: the embedded history (already drawn above as plain lines: tidy those), then live messages ----
+  try { for (const m of JSON.parse($("chat-history").textContent || "[]")) ex.apply(m).forEach(exSettle); } catch (err) { console.error("exchange history", err); }
+  exReplay = false;
+  if (exFirst) localStorage.setItem("exSettled", localStorage.getItem("exSettled") ?? "[]");
+  for (const d of log.children) {
+    const tn = [...d.childNodes].find((n) => n.nodeType === 3 && n.data.includes(EX_MARK));
+    if (tn) { d.className = "sfx"; d.replaceChildren(...d.querySelectorAll(".time"), tn.data.slice(0, tn.data.indexOf(EX_MARK))); }
+  }
+  const exRender0 = renderChat;
+  renderChat = function (m, live = false) {
+    const i = typeof m.text === "string" ? m.text.indexOf(EX_MARK) : -1;
+    if (i < 0) { exRender0(m, live); exFeed(m, live); return; } // every message advances the engine clock (expiry)
+    people.add(m.from);
+    if (!mod.kick.has(m.from)) add([timeEl(m.at), document.createTextNode(m.text.slice(0, i))], "sfx");
+    exFeed(m, live);
+  };
+  setInterval(() => { exPaint(); exLostCheck(); }, 2000);
+  exLostCheck(); exPaint();
+  // ---- end Exchange JS ----
 </script>
 <!-- ===== MSN theme + theme picker (kanban #57): JS. Choice per browser in localStorage "uiTheme" ("default" | "msn"). ===== -->
 <script>

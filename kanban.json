@@ -1,427 +1,427 @@
 [
  {
   "id": 1,
-  "title": "Chat server + WebSocket chat",
+  "title": "Sohbet sunucusu + WebSocket chat",
   "by": "host",
   "status": "done"
  },
  {
   "id": 2,
-  "title": "Video calls (WebRTC)",
+  "title": "Görüntülü görüşme (WebRTC)",
   "by": "host",
   "status": "done"
  },
  {
   "id": 3,
-  "title": "Pink channel (Claude stream, later removed)",
+  "title": "Pembe kanal (Claude yayını, sonra kapatıldı)",
   "by": "[GM] Pargali",
   "status": "done"
  },
  {
   "id": 4,
-  "title": "Live Paint drawing (Claude stream, later removed)",
+  "title": "Canlı Paint çizimi (Claude yayını, sonra kapatıldı)",
   "by": "normalhasan",
   "status": "done"
  },
  {
   "id": 5,
-  "title": "Dark mode, on by default",
+  "title": "Karanlık mod, varsayılan",
   "by": "[GM] Pargali",
   "status": "done"
  },
  {
   "id": 6,
-  "title": "Permanent chat history",
+  "title": "Kalıcı sohbet geçmişi",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 7,
-  "title": "Virtual gifts",
+  "title": "Sanal hediyeler",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 8,
-  "title": "Developer screen and codebase stream (later removed)",
+  "title": "Geliştirici ekranı ve codebase yayını (sonra kapatıldı)",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 9,
-  "title": "Token meter (later removed)",
+  "title": "Token sayacı (sonra kapatıldı)",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 10,
-  "title": "Sound effects",
+  "title": "Ses efektleri",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 11,
-  "title": "Moderation",
+  "title": "Moderasyon",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 12,
-  "title": "Audio level waves",
+  "title": "Ses dalgaları",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 13,
-  "title": "Remembered names, /name, /reload, auto-update",
+  "title": "İsim hatırlama, /name, /reload, otomatik güncelleme",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 14,
-  "title": "Auto-join the call on page load",
+  "title": "Açılınca otomatik görüşmeye katılma",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 15,
-  "title": "Active speaker on the big view, cameras on the side",
+  "title": "Konuşan büyük ekranda, kameralar sağda",
   "by": "II. Ahmet",
   "status": "done"
  },
  {
   "id": 16,
-  "title": "Kiss cam, yourself on the big view, alignment",
+  "title": "Kiss cam, kendin büyük ekranda, hizalama",
   "by": "II. Ahmet",
   "status": "done"
  },
  {
   "id": 17,
-  "title": "Video size tweaks",
+  "title": "Video boyutları ayarı",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 18,
-  "title": "Delay on speaker switching",
+  "title": "Konuşan geçişine gecikme",
   "by": "II. Ahmet",
   "status": "done"
  },
  {
   "id": 19,
-  "title": "Videos keep their original aspect ratio",
+  "title": "Videolar orijinal oranda",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 20,
-  "title": "Screen sharing + full screen",
+  "title": "Ekran paylaşımı + tam ekran",
   "by": "II. Ahmet",
   "status": "done"
  },
  {
   "id": 21,
-  "title": "Pin to main video (/pin)",
+  "title": "Ana ekrana sabitleme (/pin)",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 22,
-  "title": "Personal pin 📍",
+  "title": "Kişisel sabitleme 📍",
   "by": "hasan",
   "status": "done"
  },
  {
   "id": 23,
-  "title": "Moderation open to everyone",
+  "title": "Moderasyon herkese açık",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 24,
-  "title": "No scrolling in the camera list",
+  "title": "Kamera listesinde scroll yok",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 25,
-  "title": "Camera list fits the window, +n button, latest speaker first",
+  "title": "Kamera listesi pencereye sığar, +n butonu, son konuşan üstte",
   "by": "II. Ahmet",
   "status": "done"
  },
  {
   "id": 26,
-  "title": "New layout: chat on the right, videos under the main view",
+  "title": "Yeni düzen: chat sağda, videolar ana ekranın altında",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 27,
-  "title": "Image sharing in chat",
+  "title": "Chat'e resim gönderme",
   "by": "II. Ahmet",
   "status": "done"
  },
  {
   "id": 28,
-  "title": "Kanban board + boosts",
+  "title": "Kanban panosu + boost",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 29,
-  "title": "CANCELLED: two videos per row, wider sidebar",
+  "title": "İPTAL: Videolar 2'li satırlar, sidebar genişletme",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 30,
-  "title": "Fluid width, name colours, colour palette theme",
+  "title": "Ekrana göre genişlik, isim renkleri, renk paleti teması",
   "by": "II. Ahmet",
   "status": "done"
  },
  {
   "id": 31,
-  "title": "Turkish speech-to-text (popup + download)",
+  "title": "Türkçe konuşmadan yazıya (açılır pencere + indirme)",
   "by": "II. Ahmet",
   "status": "done"
  },
  {
   "id": 32,
-  "title": "Balance, market, smoke and flash bombs",
+  "title": "Bakiye, market, sis ve flaş bombası",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 33,
-  "title": "Git repo, commit on every change, resume after restart",
+  "title": "Git deposu, her değişiklikte commit, yeniden başlatınca kaldığı yerden devam",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 34,
-  "title": "Kanban column order: To do → In progress → Done",
+  "title": "Kanban sütun sırası: Yapılacak → Yapılıyor → Bitti",
   "by": "hasan",
   "status": "done"
  },
  {
   "id": 35,
-  "title": "Undo boosts (/unboost, click again to undo)",
+  "title": "Boost geri alma (/unboost, buton tekrar basınca geri alır) — kritik",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 36,
-  "title": "Connection quality on video tiles",
+  "title": "Video çerçevelerinde bağlantı kalitesi",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 37,
-  "title": "Personal grid view (Google Meet style)",
+  "title": "Kişiye özel görünüm: grid düzeni (Google Meet gibi)",
   "by": "hasan",
   "status": "done"
  },
  {
   "id": 38,
-  "title": "Keep the chat draft across page reloads",
+  "title": "Yazılan mesaj taslağı sayfa yenilenince kaybolmasın",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 39,
-  "title": "Chat form: input + Send + Image on one row, Gift/Sound/Market below",
+  "title": "Chat formu: yazı + Gönder + Resim aynı satırda, Hediye/Ses/Market alt satırda",
   "by": "ZAhmet",
   "status": "done"
  },
  {
   "id": 40,
-  "title": "Bombs hit everyone + fart bomb",
+  "title": "Bombalar herkese gitsin + osuruk bombası",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 41,
-  "title": "Market popup with product cards",
+  "title": "Market pop-up: ürünler resimli kutular halinde",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 42,
-  "title": "Coin economy: earn from finished jobs, messages and interest",
+  "title": "Coin ekonomisi: iş tamamlanınca, mesaj yazınca ve zamanla faizle kazanç",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 43,
-  "title": "/motherlode gives +500 coins",
+  "title": "/motherlode yazınca +500 coin",
   "by": "ZAhmet",
   "status": "done"
  },
  {
   "id": 44,
-  "title": "Top-right user info: name, coins",
+  "title": "Sağ üstte kullanıcı bilgisi: isim, coin",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 45,
-  "title": "Fart bomb: visible stink effect + realistic sound",
+  "title": "Osuruk bombası: görünür koku efekti + gerçekçi osuruk sesi",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 46,
-  "title": "Transcript fix: live text + error status",
+  "title": "Transcript düzeltmesi: anlık yazı + hata durumu (gerçek test bekleniyor)",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 47,
-  "title": "Connection quality as signal bars",
+  "title": "Bağlantı kalitesi daha analog: sinyal çubukları",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 48,
-  "title": "Faster economy + 'how it works' popup on the balance",
+  "title": "Ekonomi daha hızlı + bakiyeye tıklayınca 'nasıl çalışır' pop-up'ı",
   "by": "hasan",
   "status": "done"
  },
  {
   "id": 49,
-  "title": "Cinema: synced YouTube play, pause and seek",
+  "title": "Sinema: YouTube linki atınca herkeste senkron oynat, durdur, sar",
   "by": "ZAhmet",
   "status": "done"
  },
  {
   "id": 50,
-  "title": "Tile buttons show only on hover",
+  "title": "Video karelerindeki butonlar sadece üzerine gelince görünsün",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 51,
-  "title": "MSN-style nudge (screen shake)",
+  "title": "MSN titreşimi: ekranı titret (nudge)",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 52,
-  "title": "No forced reloads: live CSS updates, update banner for code changes",
+  "title": "Yenilemede görüşme kopmasın: CSS canlı değişsin, tam yenileme sadece gerekince (güncelleme butonu)",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 53,
-  "title": "Market: rapid-fire bomb power-up",
+  "title": "Market: seri bomba güçlendirmesi (bir süre bekleme süresi yok)",
   "by": "hasan",
   "status": "done"
  },
  {
   "id": 54,
-  "title": "Atom bomb: mushroom cloud, one slow glow, shake, rumble (no flashing)",
+  "title": "Atom bombası: mantar bulutu, tek yavaş beyaz parlama, sarsıntı, gümbürtü (yanıp sönme yok)",
   "by": "ZAhmet",
   "status": "done"
  },
  {
   "id": 55,
-  "title": "Market: 🌪️ Tornado scatters the page and puts it back",
+  "title": "Market: 🌪️ Kasırga — ekrandaki her şey etrafa saçılıp geri gelsin",
   "by": "hasan",
   "status": "done"
  },
  {
   "id": 56,
-  "title": "Remove the transcript feature",
+  "title": "Transcript özelliğini kaldır",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 57,
-  "title": "⚙️ Settings button + per-user theme, MSN Messenger theme",
+  "title": "⚙️ Ayarlar butonu + kişiye özel tema seçimi, MSN Messenger teması",
   "by": "ZAhmet",
   "status": "done"
  },
  {
   "id": 58,
-  "title": "🎮 Simple games (slot, coin flip, dice) using coins",
+  "title": "🎮 Basit oyunlar (slot, yazı-tura, zar) coin ekonomisine bağlı",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 59,
-  "title": "Metin stone: drops on screen, everyone hits it for coins (/metin or every 5 min)",
+  "title": "Metin taşı: ekrana düşer, herkes vurdukça coin kazanır, canı bitince yok olur (/metin veya 5 dk'da bir)",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 60,
-  "title": "🃏 Multiplayer Blackjack table",
+  "title": "🃏 Çok oyunculu Blackjack masası (coinle)",
   "by": "hasan",
   "status": "done"
  },
  {
   "id": 61,
-  "title": "💰 Jackpot: everyone pays in, one random winner",
+  "title": "💰 Jackpot: herkes pota coin koyar, rastgele biri kazanır",
   "by": "hasan",
   "status": "done"
  },
  {
   "id": 62,
-  "title": "MSN theme dark mode",
+  "title": "MSN temasının koyu modu",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 63,
-  "title": "Presenter bot: feature slides in the meeting",
+  "title": "Sunum botu: özellikleri slaytlarla toplantıda anlatsın",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 64,
-  "title": "Economy + market balance: interest cap, hourly /motherlode, new items, sensible prices",
+  "title": "Ekonomi + market dengesi: faiz tavanı, /motherlode saatte bir, yeni item çeşitleri, mantıklı fiyatlar",
   "by": "emo, hasan",
   "status": "done"
  },
  {
   "id": 65,
-  "title": "BUG: chat doesn't scroll fully down after sending",
+  "title": "HATA: mesaj gönderince chat tam aşağı kaymıyor",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 66,
-  "title": "📈 Coin chart above the games",
+  "title": "📈 Oyunların üstünde coin grafiği (30 sn'de bir herkesin bakiyesi)",
   "by": "ZAhmet",
   "status": "done"
  },
  {
   "id": 67,
-  "title": "⚖️ Seize vote (50% yes splits the coins, silence counts as yes)",
+  "title": "⚖️ Servete el koyma oylaması (%50 evet → paylaştırılır, 10 sn'de oy vermeyen evet sayılır)",
   "by": "ZAhmet",
   "status": "done"
  },
  {
   "id": 68,
-  "title": "House edge for games, visible losses",
+  "title": "Oyunlara kasa avantajı: slot oyuncu lehine (~%129), yazı-tura/zar adil → hafif kayıp, kayıplar görünsün",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 69,
-  "title": "New currency + exchange: buy/sell orders (order book)",
+  "title": "Yeni para birimi + borsa: alış/satış emirleri (emir defteri)",
   "by": "emo",
   "status": "doing"
  },
  {
   "id": 70,
-  "title": "BUG: cinema reopens on every page reload; it should open only when the link is first posted",
+  "title": "HATA: sinema her yenilemede açılıyor, sadece link ilk gönderilince açılmalı",
   "by": "emo",
   "status": "done"
  },
  {
   "id": 71,
-  "title": "🏛️ Bank: interest only on term deposits, deposit/withdraw to wallet, no interest on wallet coins",
+  "title": "🏛️ Banka: faiz sadece vadeli hesapta, bankadan cüzdana para çekme, cüzdana faiz yok",
   "by": "emo",
   "status": "todo"
  }
