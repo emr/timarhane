@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.47">
+<meta name="app-version" content="2026-10-30.48">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -281,15 +281,15 @@
   html.msn #controls { padding: 3px 5px; gap: 4px; background: var(--msn-pane); border: 1px solid #b6c9e4; border-radius: 3px; }
   /* chat column = the conversation window */
   html.msn #chatcol { gap: 5px; padding: 0 6px 6px; background: linear-gradient(#f6f9fe, #e3ecf8); border: 1px solid #7f9db9; border-radius: 6px 6px 3px 3px; box-shadow: 0 2px 8px rgba(30, 70, 140, .25); }
-  html.msn #chatcol::before { content: "💬 Kime: herkes"; margin: 0 -6px; padding: 4px 9px; color: #1e395b; font-weight: bold; background: linear-gradient(#ffffff, #d6e4f7); border-bottom: 1px solid #a5bad7; border-radius: 5px 5px 0 0; }
+  html.msn #chatcol::before { content: "💬 To: everyone"; margin: 0 -6px; padding: 4px 9px; color: #1e395b; font-weight: bold; background: linear-gradient(#ffffff, #d6e4f7); border-bottom: 1px solid #a5bad7; border-radius: 5px 5px 0 0; }
   html.msn #log { background: #fff; border: 1px solid #a5bad7; border-radius: 2px; padding: 6px 8px; font-size: 13px; }
-  html.msn #log > .msg { margin-top: 7px; padding-left: 14px; text-indent: -14px; } /* "<name> diyor ki:" line, then the message indented below */
+  html.msn #log > .msg { margin-top: 7px; padding-left: 14px; text-indent: -14px; } /* "<name> says:" line, then the message indented below */
   html.msn #log > .msg.cont { margin-top: 1px; text-indent: 0; } /* same person again: no repeated header */
   html.msn #log > .msg.cont > .time, html.msn #log > .msg.cont > .from { display: none; }
   html.msn #log > .msg > .time { color: #8a8a8a; font-size: 11px; margin-right: .25rem; }
   html.msn #log > .msg > .time::before { content: "("; } html.msn #log > .msg > .time::after { content: ")"; }
   html.msn #log > .msg > .from[data-name] { font-size: 0; font-weight: normal; }
-  html.msn #log > .msg > .from[data-name]::before { content: attr(data-name) " diyor ki:\A"; white-space: pre-wrap; font-size: 12px; color: #6e6e6e; }
+  html.msn #log > .msg > .from[data-name]::before { content: attr(data-name) " says:\A"; white-space: pre-wrap; font-size: 12px; color: #6e6e6e; }
   html.msn #log .sys, html.msn #log .sfx { font-size: 12px; margin: 5px 0; }
   html.msn .gift { border-radius: 4px; }
   /* compose area: light toolbar row on top, tall white box, Send / Image stacked on the right */
@@ -376,7 +376,7 @@
 <body>
 <h1>wstest chat</h1>
 <div id="me"><span id="meName" title="Click to rename"></span><span id="meCoins"></span><span id="meAv"></span><span id="meDone" title="Your finished kanban cards"></span></div>
-<div id="cinema" hidden><div class="bar"><b>🎬 Sinema</b><button type="button" id="cinemaClose">✖</button></div><div id="ytbox"></div></div>
+<div id="cinema" hidden><div class="bar"><b>🎬 Cinema</b><button type="button" id="cinemaClose" title="Close">✖</button></div><div id="ytbox"></div></div>
 <div id="viewer" hidden title="Click or press Esc to close"><img alt=""></div>
 <div id="status">connecting…</div>
 <div id="leaders"></div>
@@ -402,29 +402,29 @@
 </div>
 <div id="chatcol">
 <div id="log"></div>
-<form id="f"><input id="t" autocomplete="off" placeholder="Say something" autofocus><button>Send</button><button type="button" id="imgBtn" title="Send an image to everyone in the call (or paste one into the message box)">🖼️ Image</button><div class="row2"><button type="button" id="giftBtn">🎁 Gift</button><button type="button" id="sfxBtn">🔊 Sound</button><button type="button" id="nudgeBtn" title="Herkesin ekranını titret (MSN gibi)">📳 Titret</button><button type="button" id="marketBtn">🛒 Market</button><button type="button" id="gameBtn">🎮 Oyunlar</button><span id="coins" title="Your coins"></span><input type="file" id="imgFile" accept="image/*" hidden></div></form>
+<form id="f"><input id="t" autocomplete="off" placeholder="Say something" autofocus><button>Send</button><button type="button" id="imgBtn" title="Send an image to everyone in the call (or paste one into the message box)">🖼️ Image</button><div class="row2"><button type="button" id="giftBtn">🎁 Gift</button><button type="button" id="sfxBtn">🔊 Sound</button><button type="button" id="nudgeBtn" title="Shake everyone's screen (like MSN)">📳 Nudge</button><button type="button" id="marketBtn">🛒 Market</button><button type="button" id="gameBtn">🎮 Games</button><span id="coins" title="Your coins"></span><input type="file" id="imgFile" accept="image/*" hidden></div></form>
 <div id="sfxPanel" hidden></div>
 <div id="marketPanel" hidden>
   <div id="marketBox" role="dialog" aria-label="Market">
-    <div class="mhead"><h3>🛒 Market</h3><span id="mCoins"></span><button type="button" id="marketClose" title="Kapat">✖</button></div>
-    <h4>💣 Bombalar</h4>
+    <div class="mhead"><h3>🛒 Market</h3><span id="mCoins"></span><button type="button" id="marketClose" title="Close">✖</button></div>
+    <h4>💣 Bombs</h4>
     <div class="mgrid" id="marketList"></div>
-    <h4>🎁 Hediyeler <select id="mGiftTo"><option value="everyone">everyone</option></select></h4>
+    <h4>🎁 Gifts <select id="mGiftTo"><option value="everyone">everyone</option></select></h4>
     <div class="mgrid" id="mGiftList"></div>
-    <h4>✨ Eşyalar</h4>
+    <h4>✨ Items</h4>
     <div class="mgrid" id="mItemList"></div>
   </div>
 </div>
 <div id="gamePanel" hidden>
-  <div id="gameBox" role="dialog" aria-label="Oyunlar">
-    <div class="mhead"><h3>🎮 Oyunlar</h3><span id="gCoins"></span><button type="button" id="gameClose" title="Kapat">✖</button></div>
-    <h4>Bahis: <button type="button" class="gbet on" data-cost="10">10</button><button type="button" class="gbet" data-cost="50">50</button><button type="button" class="gbet" data-cost="100">100</button></h4>
+  <div id="gameBox" role="dialog" aria-label="Games">
+    <div class="mhead"><h3>🎮 Games</h3><span id="gCoins"></span><button type="button" id="gameClose" title="Close">✖</button></div>
+    <h4>Bet: <button type="button" class="gbet on" data-cost="10">10</button><button type="button" class="gbet" data-cost="50">50</button><button type="button" class="gbet" data-cost="100">100</button></h4>
     <div class="mgrid" id="gameList"></div>
   </div>
 </div>
 <div id="econPanel" hidden>
-  <div id="econBox" role="dialog" aria-label="Ekonomi">
-    <div class="mhead"><h3>🪙 Ekonomi nasıl çalışır?</h3><button type="button" id="econClose" title="Kapat">✖</button></div>
+  <div id="econBox" role="dialog" aria-label="Economy">
+    <div class="mhead"><h3>🪙 How the economy works</h3><button type="button" id="econClose" title="Close">✖</button></div>
     <div id="econBody"></div>
   </div>
 </div>
@@ -646,7 +646,7 @@
         }
         const relay = local?.candidateType === "relay" || remote?.candidateType === "relay";
         p.netq.className = "netq l" + netLevel(rtt, loss, fps);
-        p.netq.title = [rtt != null && `RTT ${rtt} ms`, loss != null && `kayıp %${loss.toFixed(1)}`, fps != null && `${Math.round(fps)} fps`, relay ? "relay (TURN)" : "direct"].filter(Boolean).join(" · ");
+        p.netq.title = [rtt != null && `RTT ${rtt} ms`, loss != null && `loss ${loss.toFixed(1)}%`, fps != null && `${Math.round(fps)} fps`, relay ? "relay (TURN)" : "direct"].filter(Boolean).join(" · ");
         p.netq.hidden = false;
       }).catch(() => {});
     }
@@ -808,11 +808,11 @@
   }
   // ---- virtual gifts: no real money, just fun. Sent as a chat message with a hidden marker. ----
   const GIFTS = {
-    rose: { emoji: "🌹", name: "Gül", coins: 50 },
-    tea: { emoji: "☕", name: "Çay", coins: 100 },
-    lokum: { emoji: "🍬", name: "Lokum", coins: 200 },
-    diamond: { emoji: "💎", name: "Elmas", coins: 1500 },
-    rocket: { emoji: "🚀", name: "Roket", coins: 3000 },
+    rose: { emoji: "🌹", name: "Rose", coins: 50 },
+    tea: { emoji: "☕", name: "Tea", coins: 100 },
+    lokum: { emoji: "🍬", name: "Turkish delight", coins: 200 },
+    diamond: { emoji: "💎", name: "Diamond", coins: 1500 },
+    rocket: { emoji: "🚀", name: "Rocket", coins: 3000 },
   };
   const GIFT_RE = /\u2063gift:(\w+):(.*)$/;
   const supporters = new Map(), people = new Set();
@@ -899,7 +899,7 @@
   const CARD_EARN = 500, MOTHERLODE = 500, MOTHERLODE_GAP = 3600000; // per finished kanban card of yours; /motherlode once per hour
   function motherlode(now = Date.now()) {
     const wait = Number(localStorage.getItem("motherlodeAt") || 0) + MOTHERLODE_GAP - now;
-    if (wait > 0) return add([document.createTextNode(`⏱️ /motherlode için ${Math.floor(wait / 60000)} dk ${Math.ceil(wait % 60000 / 1000)} sn daha bekle`)], "sys"), false;
+    if (wait > 0) return add([document.createTextNode(`⏱️ Wait ${Math.floor(wait / 60000)} min ${Math.ceil(wait % 60000 / 1000)} s more for /motherlode`)], "sys"), false;
     localStorage.setItem("motherlodeAt", now); earn(MOTHERLODE, "motherlode"); return true;
   }
   function earn(n, why) {
@@ -909,14 +909,14 @@
   }
   function earnForMessage(now = Date.now()) {
     if (now - Number(localStorage.getItem("coinMsgAt") || 0) < MSG_EARN_GAP) return false;
-    localStorage.setItem("coinMsgAt", now); earn(MSG_EARN, "mesaj"); return true;
+    localStorage.setItem("coinMsgAt", now); earn(MSG_EARN, "message"); return true;
   }
   function interestTick(now = Date.now()) {
     const last = Number(localStorage.getItem("coinInterestAt") || 0);
     if (!last) return localStorage.setItem("coinInterestAt", now);
     if (now - last < INTEREST_GAP) return;
     localStorage.setItem("coinInterestAt", now); // one payment per tick, also after a long pause or reload
-    earn(Math.max(INTEREST_MIN, Math.floor(Math.min(INTEREST_CAP, Number(localStorage.getItem("coins") ?? coins)) * INTEREST_RATE)), "faiz");
+    earn(Math.max(INTEREST_MIN, Math.floor(Math.min(INTEREST_CAP, Number(localStorage.getItem("coins") ?? coins)) * INTEREST_RATE)), "interest");
   }
   interestTick(); setInterval(interestTick, 5000);
   function payDoneCards(list) {
@@ -924,14 +924,14 @@
     for (const c of list) {
       if (c.status !== "done" || paid.has(c.id)) continue;
       paid.add(c.id);
-      if (raw && c.by === name) earn(CARD_EARN, `iş tamamlandı: #${c.id}`); // first load ever: just mark them paid
+      if (raw && c.by === name) earn(CARD_EARN, `card done: #${c.id}`); // first load ever: just mark them paid
     }
     localStorage.setItem("coinPaidCards", JSON.stringify([...paid]));
   }
   const BOMBS = {
     smoke: { emoji: "💨", name: "Smoke bomb", coins: 200, ms: 5000 },
     flash: { emoji: "⚡", name: "Flash bomb", coins: 300, ms: 2000 },
-    fart: { emoji: "💨💩", name: "Osuruk bombası", coins: 150, ms: 4000, sound() { // buzzy sawtooth, random pitch wobble + flutter, ~1.3 s
+    fart: { emoji: "💨💩", name: "Fart bomb", coins: 150, ms: 4000, sound() { // buzzy sawtooth, random pitch wobble + flutter, ~1.3 s
       const a = audio(), t = a.currentTime + 0.02, D = 1.3, o = a.createOscillator(), o2 = a.createOscillator(), f = a.createBiquadFilter(), g = a.createGain();
       o.type = "sawtooth"; o2.type = "square";
       for (let x = 0; x < D; x += 0.025) {
@@ -946,11 +946,11 @@
       o.start(t); o2.start(t); o.stop(t + D + 0.05); o2.stop(t + D + 0.05);
       noise(0, 0.35, 0.5, 400, "lowpass"); noise(D - 0.3, 0.3, 0.3, 300, "lowpass");
     } },
-    atom: { emoji: "☢️", name: "Atom bombası", coins: 3000, ms: 3000, sound() { // deep rumble, ~4.5 s
+    atom: { emoji: "☢️", name: "Atom bomb", coins: 3000, ms: 3000, sound() { // deep rumble, ~4.5 s
       tone("sine", 70, 28, 0, 4.2, 0.6); tone("sawtooth", 45, 22, 0, 3.5, 0.12);
       noise(0, 4.5, 0.7, 160, "lowpass"); noise(0.05, 1.2, 0.5, 400, "lowpass");
     } },
-    tornado: { emoji: "🌪️", name: "Kasırga", coins: 800, ms: 4000, sound() { // rising then falling whoosh, ~2.5 s
+    tornado: { emoji: "🌪️", name: "Tornado", coins: 800, ms: 4000, sound() { // rising then falling whoosh, ~2.5 s
       noise(0, 1.4, 0.45, 900, "bandpass"); noise(0.6, 1.9, 0.35, 500, "bandpass"); tone("sine", 180, 420, 0, 1.2, 0.05); tone("sine", 420, 150, 1.2, 1.2, 0.05);
     } },
   };
@@ -959,7 +959,7 @@
   const RAPID_RE = /\u2063rapid:(.*)$/, rapidUntil = new Map(), RAPID_MS = 60000, RAPID_COOLDOWN = 1500, RAPID_COST = 1500;
   const bombCooldown = (who, now) => now < (rapidUntil.get(who) || 0) ? RAPID_COOLDOWN : BOMB_COOLDOWN;
   function renderRapid(m, live) {
-    add([timeEl(m.at), document.createTextNode(`⚡🔁 ${m.from} Seri atış aldı (60 sn bomba bekleme süresi yok)`)], "sfx");
+    add([timeEl(m.at), document.createTextNode(`⚡🔁 ${m.from} got Rapid fire (no bomb cooldown for 60 s)`)], "sfx");
     if (live) rapidUntil.set(m.from, Date.now() + RAPID_MS);
   }
   function bombFx(kind, ms) {
@@ -1007,11 +1007,11 @@
     const now = Date.now();
     if (!live || (to !== "all" && to !== name) || now - (lastBomb.get(m.from) || 0) < bombCooldown(m.from, now)) return; // per-sender cooldown (1.5 s with rapid fire)
     lastBomb.set(m.from, now);
-    if (shielded()) return add([document.createTextNode("🛡️ Kalkan bombayı engelledi")], "sys");
+    if (shielded()) return add([document.createTextNode("🛡️ Your shield blocked the bomb")], "sys");
     bombFx(kind, bomb.ms);
     if (bomb.sound && !sfxMuted) try {
       if (audio().state === "suspended") {
-        const n = document.createElement("div"); n.className = "sndnote"; n.textContent = "🔇 ses için sayfaya bir kez tıklayın";
+        const n = document.createElement("div"); n.className = "sndnote"; n.textContent = "🔇 click the page once to turn on sound";
         document.body.append(n); setTimeout(() => n.remove(), 4000);
       }
       bomb.sound();
@@ -1024,15 +1024,15 @@
     if (!spend(bm.coins)) return;
     myLastBomb = Date.now();
     send({ type: "chat", text: `${bm.emoji} ${bm.name} → everyone\u2063bomb:${id}:all` });
-  }, "Satın al")));
-  const rapidCard = mcard("⚡🔁", "Seri atış (60 sn)", RAPID_COST, () => {
+  }, "Buy")));
+  const rapidCard = mcard("⚡🔁", "Rapid fire (60 s)", RAPID_COST, () => {
     if (!spend(RAPID_COST)) return;
     myRapidUntil = Date.now() + RAPID_MS; paintRapid();
-    send({ type: "chat", text: `⚡🔁 ${name} Seri atış aldı\u2063rapid:${name}` });
-  }, "Satın al");
+    send({ type: "chat", text: `⚡🔁 ${name} got Rapid fire\u2063rapid:${name}` });
+  }, "Buy");
   const paintRapid = () => {
     const left = Math.ceil((myRapidUntil - Date.now()) / 1000);
-    rapidCard.querySelector(".price").textContent = left > 0 ? `⏱️ ${left} sn kaldı` : `🪙 ${RAPID_COST}`;
+    rapidCard.querySelector(".price").textContent = left > 0 ? `⏱️ ${left} s left` : `🪙 ${RAPID_COST}`;
   };
   setInterval(paintRapid, 1000);
   $("marketList").append(rapidCard);
@@ -1040,13 +1040,13 @@
     const to = $("mGiftTo").value;
     if (!spend(g.coins)) return;
     send({ type: "chat", text: `🎁 ${g.emoji} ${g.name} → ${to}\u2063gift:${id}:${to}` });
-  }, "Gönder")));
+  }, "Send")));
   // ---- ✨ items: 🎨 rainbow name (marker, every page), 📌 pinned announcement (marker on your next message), 🛡️ shield (local), 🎁 mystery box (local) ----
   const ITEMS = {
-    rainbow: { emoji: "🎨", name: "Renkli isim (10 dk)", coins: 500 },
-    pin: { emoji: "📌", name: "Duyuru (sonraki mesajın 60 sn sabit)", coins: 400 },
-    shield: { emoji: "🛡️", name: "Kalkan (5 dk bomba/titreşim yok)", coins: 1000 },
-    box: { emoji: "🎁", name: "Sürpriz kutu (0-3x)", coins: 300 },
+    rainbow: { emoji: "🎨", name: "Rainbow name (10 min)", coins: 500 },
+    pin: { emoji: "📌", name: "Announcement (next message pinned 60 s)", coins: 400 },
+    shield: { emoji: "🛡️", name: "Shield (no bombs/nudges for 5 min)", coins: 1000 },
+    box: { emoji: "🎁", name: "Mystery box (0-3x)", coins: 300 },
   };
   const RAINBOW_RE = /\u2063rainbow$/, RAINBOW_MS = 600000, rainbowUntil = new Map();
   const PIN_RE = /\u2063pin$/, PIN_MS = 60000, SHIELD_MS = 300000;
@@ -1054,15 +1054,15 @@
   const pinBar = document.createElement("div"); pinBar.id = "pinBar"; pinBar.hidden = true; log.before(pinBar);
   let pinTimer = 0;
   const ITEM_BUY = {
-    rainbow: () => send({ type: "chat", text: `🎨 ${name} renkli isim aldı (10 dk)\u2063rainbow` }),
-    pin: () => { localStorage.setItem("pinNext", "1"); add([document.createTextNode("📌 Sonraki mesajın 60 sn boyunca herkesin sohbetinin üstünde duracak.")], "sys"); },
-    shield: () => { localStorage.setItem("shieldUntil", Math.max(Date.now(), Number(localStorage.getItem("shieldUntil") || 0)) + SHIELD_MS); add([document.createTextNode("🛡️ Kalkan açık: 5 dk bombalar, kasırga ve titreşim sana işlemez.")], "sys"); },
-    box: () => { const n = Math.floor(Math.random() ** 2 * 3 * ITEMS.box.coins); n ? earn(n, "🎁 sürpriz kutu") : add([document.createTextNode("🎁 Sürpriz kutu boş çıktı 😅")], "sys"); },
+    rainbow: () => send({ type: "chat", text: `🎨 ${name} got a rainbow name (10 min)\u2063rainbow` }),
+    pin: () => { localStorage.setItem("pinNext", "1"); add([document.createTextNode("📌 Your next message will stay pinned above everyone's chat for 60 s.")], "sys"); },
+    shield: () => { localStorage.setItem("shieldUntil", Math.max(Date.now(), Number(localStorage.getItem("shieldUntil") || 0)) + SHIELD_MS); add([document.createTextNode("🛡️ Shield on: bombs, tornadoes and nudges can't touch you for 5 min.")], "sys"); },
+    box: () => { const n = Math.floor(Math.random() ** 2 * 3 * ITEMS.box.coins); n ? earn(n, "🎁 mystery box") : add([document.createTextNode("🎁 The mystery box was empty 😅")], "sys"); },
   };
   $("mItemList").append(...Object.entries(ITEMS).map(([id, it]) => mcard(it.emoji, it.name, it.coins, () => {
-    if (id === "pin" && localStorage.getItem("pinNext")) return alert("Zaten bir duyurun bekliyor: bir mesaj yaz.");
+    if (id === "pin" && localStorage.getItem("pinNext")) return alert("You already have an announcement waiting: send a message.");
     if (spend(it.coins)) ITEM_BUY[id]();
-  }, "Satın al")));
+  }, "Buy")));
   const closeMarket = () => { $("marketPanel").hidden = true; };
   $("marketBtn").onclick = () => {
     renderPeople();
@@ -1080,7 +1080,7 @@
   const GAME_RE = /⁣game$/, SLOT = ["🍒", "🍋", "🔔", "⭐", "7️⃣", "💎"], GAME_ANNOUNCE = 100;
   // Payouts (x bet, bet included). Each game returns ~95% on average (5% house edge), computed from the real odds:
   // slot 3 reels of 6: pair 90/216 x1 + 5 triples 1/216 x15 + 💎💎💎 1/216 x40 = 205/216 = 94.9%;
-  // yazı-tura 1/2 x1.9 = 95%; zar alt/üst 1/2 x1.9 = 95%; tam sayı 1/6 x5.7 = 95%.
+  // heads/tails 1/2 x1.9 = 95%; dice low/high 1/2 x1.9 = 95%; exact number 1/6 x5.7 = 95%.
   const PAY = { slotPair: 1, slotTriple: 15, slotDiamond: 40, coin: 1.9, diceSide: 1.9, diceExact: 5.7 };
   let gameBet = 10, slotSpinning = false;
   const rnd = (n) => Math.floor(Math.random() * n);
@@ -1094,12 +1094,12 @@
   }
   function gameWin(res, bet, mult, text, announce) {
     const win = Math.round(bet * mult);
-    if (!win) { res.textContent = `${text} · ❌ -${bet} 🪙`; add([document.createTextNode(`❌ -${bet} 🪙 oyun (${text})`)], "sys"); return; }
-    res.textContent = win === bet ? `${text} · ↩️ bahis geri (±0)` : `${text} · ✅ +${win} 🪙 (net +${win - bet})`;
-    earn(win, "oyun");
+    if (!win) { res.textContent = `${text} · ❌ -${bet} 🪙`; add([document.createTextNode(`❌ -${bet} 🪙 game (${text})`)], "sys"); return; }
+    res.textContent = win === bet ? `${text} · ↩️ bet back (±0)` : `${text} · ✅ +${win} 🪙 (net +${win - bet})`;
+    earn(win, "game");
     if (win >= GAME_ANNOUNCE) send({ type: "chat", text: `${announce}, +${win} 🪙⁣game` });
   }
-  const gSlot = gameCard("🎰", "Slot", `3 aynı ${PAY.slotTriple}x · 💎💎💎 ${PAY.slotDiamond}x · 2 aynı bahis geri`, [["Çevir", "spin"]]);
+  const gSlot = gameCard("🎰", "Slot", `3 of a kind ${PAY.slotTriple}x · 💎💎💎 ${PAY.slotDiamond}x · 2 of a kind: bet back`, [["Spin", "spin"]]);
   gSlot.pic.textContent = "❔❔❔";
   gSlot.box.onclick = (e) => {
     if (!e.target.dataset.choice || slotSpinning) return;
@@ -1112,24 +1112,24 @@
       clearInterval(iv); slotSpinning = false;
       const r = reels.join(""), top = Math.max(...reels.map((x) => reels.filter((y) => y === x).length));
       gSlot.pic.textContent = r;
-      gameWin(gSlot.res, bet, top === 3 ? (reels[0] === "💎" ? PAY.slotDiamond : PAY.slotTriple) : top === 2 ? PAY.slotPair : 0, r, `🎰 ${name} slotta ${r} çıkardı`);
+      gameWin(gSlot.res, bet, top === 3 ? (reels[0] === "💎" ? PAY.slotDiamond : PAY.slotTriple) : top === 2 ? PAY.slotPair : 0, r, `🎰 ${name} hit ${r} on the slots`);
     }, 1000);
   };
-  const gCoin = gameCard("🪙", "Yazı-Tura", `bil, ${PAY.coin}x`, [["Yazı", "yazı"], ["Tura", "tura"]]);
+  const gCoin = gameCard("🪙", "Heads or Tails", `call it, ${PAY.coin}x`, [["Heads", "heads"], ["Tails", "tails"]]);
   gCoin.box.onclick = (e) => {
     const ch = e.target.dataset.choice, bet = gameBet;
     if (!ch || !spend(bet)) return;
-    const r = Math.random() < 0.5 ? "yazı" : "tura";
-    gameWin(gCoin.res, bet, r === ch ? PAY.coin : 0, r === "yazı" ? "Yazı geldi" : "Tura geldi", `🪙 ${name} yazı-turada ${r} bildi`);
+    const r = Math.random() < 0.5 ? "tails" : "heads";
+    gameWin(gCoin.res, bet, r === ch ? PAY.coin : 0, r === "tails" ? "Tails" : "Heads", `🪙 ${name} called ${r} on a coin flip`);
   };
-  const gDice = gameCard("🎲", "Zar", `tam sayı ${PAY.diceExact}x · alt/üst ${PAY.diceSide}x`, [..."123456"].map((n) => [n, n]).concat([["Alt 1-3", "low"], ["Üst 4-6", "high"]]));
+  const gDice = gameCard("🎲", "Dice", `exact number ${PAY.diceExact}x · low/high ${PAY.diceSide}x`, [..."123456"].map((n) => [n, n]).concat([["Low 1-3", "low"], ["High 4-6", "high"]]));
   gDice.box.onclick = (e) => {
     const ch = e.target.dataset.choice, bet = gameBet;
     if (!ch || !spend(bet)) return;
     const n = rnd(6) + 1;
     const mult = ch === String(n) ? PAY.diceExact : (ch === "low" && n <= 3) || (ch === "high" && n >= 4) ? PAY.diceSide : 0;
     gDice.pic.textContent = "⚀⚁⚂⚃⚄⚅"[n - 1];
-    gameWin(gDice.res, bet, mult, `${n} geldi`, `🎲 ${name} zarda ${n} attı`);
+    gameWin(gDice.res, bet, mult, `Rolled ${n}`, `🎲 ${name} rolled a ${n}`);
   };
   $("gameList").append(gSlot.card, gCoin.card, gDice.card);
   document.querySelectorAll(".gbet").forEach((b) => b.onclick = () => {
@@ -1147,21 +1147,21 @@
   // ---- 🪙 help popup: click the balance (form row or top-right box) ----
   const closeEcon = () => { $("econPanel").hidden = true; };
   const openEcon = () => {
-    const li = (t) => `<li>${t}</li>`, sec = (s) => `${Math.round(s / 1000)} sn`;
-    $("econBody").innerHTML = `<p>Bakiyen: <b style="color:var(--gold)">🪙 ${coins}</b> (sadece bu tarayıcıda saklanır)</p>
-      <h4>Kazanma</h4><ul>${[
-        `💬 Mesaj yazınca <b>+${MSG_EARN}</b> (en fazla ${sec(MSG_EARN_GAP)}'de bir; / komutları sayılmaz)`,
-        `📈 Sayfa açıkken her ${sec(INTEREST_GAP)}'de <b>%${INTEREST_RATE * 100} faiz</b>, sadece ilk ${INTEREST_CAP} coin'e (en az +${INTEREST_MIN}, en fazla +${INTEREST_CAP * INTEREST_RATE})`,
-        `✅ Senin kanban kartın tamamlanınca <b>+${CARD_EARN}</b>`,
-        `⛏️ <code>/motherlode</code> yazınca <b>+${MOTHERLODE}</b> (saatte bir)`].map(li).join("")}</ul>
-      <h4>Harcama (🛒 Market)</h4><ul>${[
-        `💣 Bombalar: ${Object.values(BOMBS).map((b) => `${b.emoji} ${b.name} ${b.coins}`).join(", ")}, ⚡🔁 Seri atış ${RAPID_COST}`,
-        `🎁 Hediyeler: ${Object.values(GIFTS).map((g) => `${g.emoji} ${g.name} ${g.coins}`).join(", ")}`,
-        `✨ Eşyalar: ${Object.values(ITEMS).map((g) => `${g.emoji} ${g.name} ${g.coins}`).join(", ")}`].map(li).join("")}</ul>`;
+    const li = (t) => `<li>${t}</li>`, sec = (s) => `${Math.round(s / 1000)} s`;
+    $("econBody").innerHTML = `<p>Your balance: <b style="color:var(--gold)">🪙 ${coins}</b> (stored only in this browser)</p>
+      <h4>Earning</h4><ul>${[
+        `💬 Sending a message <b>+${MSG_EARN}</b> (at most once every ${sec(MSG_EARN_GAP)}; / commands don't count)`,
+        `📈 While the page is open, <b>${INTEREST_RATE * 100}% interest</b> every ${sec(INTEREST_GAP)}, on your first ${INTEREST_CAP} coins only (min +${INTEREST_MIN}, max +${INTEREST_CAP * INTEREST_RATE})`,
+        `✅ When your kanban card is done <b>+${CARD_EARN}</b>`,
+        `⛏️ Typing <code>/motherlode</code> <b>+${MOTHERLODE}</b> (once an hour)`].map(li).join("")}</ul>
+      <h4>Spending (🛒 Market)</h4><ul>${[
+        `💣 Bombs: ${Object.values(BOMBS).map((b) => `${b.emoji} ${b.name} ${b.coins}`).join(", ")}, ⚡🔁 Rapid fire ${RAPID_COST}`,
+        `🎁 Gifts: ${Object.values(GIFTS).map((g) => `${g.emoji} ${g.name} ${g.coins}`).join(", ")}`,
+        `✨ Items: ${Object.values(ITEMS).map((g) => `${g.emoji} ${g.name} ${g.coins}`).join(", ")}`].map(li).join("")}</ul>`;
     $("econPanel").hidden = false;
   };
   $("coins").onclick = openEcon; $("meCoins").onclick = openEcon;
-  $("coins").title = $("meCoins").title = "Ekonomi nasıl çalışır?";
+  $("coins").title = $("meCoins").title = "How the economy works";
   $("econClose").onclick = closeEcon;
   $("econPanel").addEventListener("click", (e) => { if (e.target === $("econPanel")) closeEcon(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("econPanel").hidden) closeEcon(); });
@@ -1241,9 +1241,9 @@
   }
   $("nudgeBtn").onclick = () => {
     const wait = NUDGE_COOLDOWN - (Date.now() - myLastNudge);
-    if (wait > 0) return alert(`Bir sonraki titreşim için ${Math.ceil(wait / 1000)} sn bekle.`);
+    if (wait > 0) return alert(`Wait ${Math.ceil(wait / 1000)} s before the next nudge.`);
     myLastNudge = Date.now(); audio();
-    send({ type: "chat", text: `📳 ${name} titreşim gönderdi\u2063nudge` });
+    send({ type: "chat", text: `📳 ${name} sent a nudge\u2063nudge` });
   };
   const sfxPanel = $("sfxPanel");
   const muteBtn = document.createElement("button");
@@ -1627,7 +1627,7 @@
   // "/boost <id>" (pressed again: "/unboost <id>"); every page replays the chat in order, so the latest
   // boost/unboost per person per card wins. ----
   const BOOST_RE = /^\/(un)?boost #?(\d+)$/, boosts = new Map(); // card id -> names of the people who boosted it
-  const KCOLS = [["todo", "⏳ Yapılacak"], ["doing", "🔧 Yapılıyor"], ["done", "✅ Bitti"]];
+  const KCOLS = [["todo", "⏳ To do"], ["doing", "🔧 In progress"], ["done", "✅ Done"]];
   const kboard = $("kboard"), kanbanBtn = $("kanbanBtn");
   let cards = [], kanbanText = null;
   function setKanban(text) {
@@ -1729,7 +1729,7 @@
     if (yt) {
       const w = document.createElement("button");
       w.type = "button";
-      w.textContent = "🎬 İzle";
+      w.textContent = "🎬 Watch";
       w.onclick = () => { openCinema(yt[1], 0, false); ytSend({ a: "sync?" }); };
       parts.push(" ", w);
       if (live) openCinema(yt[1]);
@@ -1818,9 +1818,9 @@
         const b = document.createElement("div");
         b.id = "updBanner";
         b.style.cssText = "position:fixed;bottom:12px;right:12px;z-index:9999;background:#222;color:#fff;padding:6px 10px;border-radius:8px;font-size:13px;box-shadow:0 2px 8px #0006;opacity:.92";
-        b.textContent = "🔄 Yeni sürüm hazır — ";
+        b.textContent = "🔄 New version ready — ";
         const btn = document.createElement("button");
-        btn.textContent = "Yenile";
+        btn.textContent = "Reload";
         btn.onclick = reloadPage;
         b.append(btn);
         document.body.append(b);
@@ -1841,13 +1841,13 @@
     if (metin) return;
     const r = metinRng(seed), el = document.createElement("div"), id = String(seed);
     el.id = "metin";
-    el.innerHTML = '<div class="rock">🪨</div><div class="mname">Metin taşı</div><div class="hp"><i style="width:100%"></i></div>';
+    el.innerHTML = '<div class="rock">🪨</div><div class="mname">Metin stone</div><div class="hp"><i style="width:100%"></i></div>';
     el.style.left = (10 + r() * 80) + "vw"; el.style.top = (15 + r() * 60) + "vh";
     const max = METIN_HP + Math.floor(r() * 5) * 20;
     metin = { id, hp: max, max, el, timer: setTimeout(() => metinEnd(id, "fade"), METIN_LIFE) };
     el.onclick = (e) => metinClick(e);
     document.body.append(el);
-    add([document.createTextNode("🪨 Bir Metin taşı düştü! Tıkla, vur, coin kazan.")], "sys");
+    add([document.createTextNode("🪨 A Metin stone dropped! Click it, hit it, earn coins.")], "sys");
   }
   function metinEnd(id, cls) {
     if (!metin || metin.id !== id) return;
@@ -1879,8 +1879,8 @@
     for (const p of peers.values()) if (p.dc?.readyState === "open") try { p.dc.send(msg); } catch {}
     coins = Number(localStorage.getItem("coins") ?? coins) + METIN_HIT; localStorage.setItem("coins", coins); paintCoins(); // quiet earn: no chat line per hit
     if (metinApply(id, dmg)) {
-      earn(METIN_BONUS, "Metin taşı son vuruş");
-      send({ type: "chat", text: `🪨 Metin taşı kırıldı! Son vuruş: ${name} (+${METIN_BONUS} 🪙)⁣game` });
+      earn(METIN_BONUS, "Metin stone last hit");
+      send({ type: "chat", text: `🪨 Metin stone broken! Last hit: ${name} (+${METIN_BONUS} 🪙)⁣game` });
     }
   }
   const metinWire = wireImages;
@@ -1894,7 +1894,7 @@
   const metinRender = renderChat;
   renderChat = function (m, live = false) {
     if (m.text?.trim() === "/metin" && !mod.kick.has(m.from)) {
-      if (live && m.at - metinLastCmd >= METIN_CD && !metin) { metinLastCmd = m.at; metinSpawn(m.at); add([timeEl(m.at), document.createTextNode(`🪨 ${m.from} bir Metin taşı düşürdü`)], "sfx"); }
+      if (live && m.at - metinLastCmd >= METIN_CD && !metin) { metinLastCmd = m.at; metinSpawn(m.at); add([timeEl(m.at), document.createTextNode(`🪨 ${m.from} dropped a Metin stone`)], "sfx"); }
       return;
     }
     return metinRender(m, live);
@@ -1906,7 +1906,7 @@
   // ===== end Metin stone (kanban #59) =====
   // ---- Blackjack (kanban #60): JS ----
   // One shared table over the call data channels ({t:"bj"} JSON on the "img" channel). The host (first to
-  // open it, or whoever clicks "Masayı kur") owns the 6-deck shoe and the dealer and broadcasts the whole
+  // open it, or whoever clicks "Open a table") owns the 6-deck shoe and the dealer and broadcasts the whole
   // table after every change; others only send intents (join/bet/hit/stand/leave). Coins stay per browser:
   // the bet is spent when placed and the payout earned when the host announces results. If the table goes
   // away mid-round (host left, page reloaded), the open bet is refunded.
@@ -1914,7 +1914,7 @@
   let bjS = null, bjHost = null, bjEnd = 0, bjTimer = null, bjProbe = null, bjShoe = [], bjDealer = [], bjWant = false, bjJoinAsked = "", bjNote = "";
   let bjMine = JSON.parse(localStorage.getItem("bjMine") || "null"); // my open bet {tid, round, amt}
   const bjSaveMine = (m) => { bjMine = m; m ? localStorage.setItem("bjMine", JSON.stringify(m)) : localStorage.removeItem("bjMine"); };
-  function bjRefund() { if (bjMine) { const a = bjMine.amt; bjSaveMine(null); earn(a, "blackjack iade"); } }
+  function bjRefund() { if (bjMine) { const a = bjMine.amt; bjSaveMine(null); earn(a, "blackjack refund"); } }
   if (bjMine) setTimeout(bjRefund); // reloaded with an open bet: that round can't be followed any more
   // cards and hand values (the shoe and the dealer's hole card live only on the host)
   function bjNewShoe() {
@@ -1955,7 +1955,7 @@
     clearTimeout(bjTimer); clearTimeout(bjProbe);
     bjRefund();
     const now = Date.now();
-    bjHost = { tid: `${now}:${name}`, created: now, host: name, round: 1, phase: "bet", players: [], turn: -1, msg: "Bahisler açık", end: 0 };
+    bjHost = { tid: `${now}:${name}`, created: now, host: name, round: 1, phase: "bet", players: [], turn: -1, msg: "Bets open", end: 0 };
     bjShoe = bjNewShoe(); bjDealer = []; bjNote = "";
     if (bjWant) bjSeat(name);
     bjBroadcast();
@@ -1970,7 +1970,7 @@
     else if (m.a === "leave") { if (p && (!p.bet || H.phase === "done")) H.players.splice(H.players.indexOf(p), 1); }
     else if (m.a === "bet") {
       if (H.phase !== "bet" || !p || p.bet || !BJ_BETS.includes(m.amt)) return bjBroadcast(); // a refused bet comes back as a refund
-      p.bet = m.amt; H.msg = `${from} ${m.amt} 🪙 koydu`;
+      p.bet = m.amt; H.msg = `${from} bet ${m.amt} 🪙`;
       if (H.players.every((x) => x.bet)) return bjDeal();
       if (!H.end) bjArm(BJ_BET_MS, bjDeal);
     } else if (m.a === "hit" || m.a === "stand") {
@@ -1985,7 +1985,7 @@
   }
   function bjDeal() {
     const H = bjHost;
-    if (!H.players.some((p) => p.bet)) { bjArm(0); H.msg = "Bahis bekleniyor"; return bjBroadcast(); }
+    if (!H.players.some((p) => p.bet)) { bjArm(0); H.msg = "Waiting for bets"; return bjBroadcast(); }
     bjDealer = [bjDraw(), bjDraw()];
     for (const p of H.players) { p.hand = p.bet ? [bjDraw(), bjDraw()] : []; p.st = p.bet ? (bjIsBJ(p.hand) ? "bj" : "play") : ""; }
     if (bjIsBJ(bjDealer)) return bjSettle();
@@ -1996,12 +1996,12 @@
     const H = bjHost;
     H.turn = H.players.findIndex((p, i) => i > H.turn && p.st === "play");
     if (H.turn < 0) return bjDealerPlay();
-    H.msg = `Sıra: ${H.players[H.turn].n}`;
+    H.msg = `Turn: ${H.players[H.turn].n}`;
     bjArm(BJ_TURN_MS, bjIdle); bjBroadcast();
   }
   function bjDealerPlay() {
     const H = bjHost, need = H.players.some((p) => p.st === "stand");
-    H.phase = "dealer"; H.turn = -1; H.msg = "Krupiye oynuyor"; bjArm(0);
+    H.phase = "dealer"; H.turn = -1; H.msg = "Dealer's turn"; bjArm(0);
     const step = () => {
       bjBroadcast();
       if (need && bjVal(bjDealer) < 17) bjTimer = setTimeout(() => { if (bjHost !== H) return; bjDealer.push(bjDraw()); step(); }, 700);
@@ -2018,12 +2018,12 @@
       p.res = p.st === "bust" ? "lose" : p.st === "bj" ? (dbj ? "push" : "bj") : dbj ? "lose" : d > 21 || v > d ? "win" : v === d ? "push" : "lose";
       p.pay = { bj: p.bet * 2.5, win: p.bet * 2, push: p.bet, lose: 0 }[p.res];
     }
-    H.msg = dbj ? "Krupiye blackjack yaptı" : d > 21 ? `Krupiye battı (${d})` : `Krupiye ${d}`;
+    H.msg = dbj ? "Dealer has blackjack" : d > 21 ? `Dealer busts (${d})` : `Dealer ${d}`;
     bjArm(BJ_DONE_MS, bjNewRound); bjBroadcast();
   }
   function bjNewRound() {
     const H = bjHost;
-    H.round++; H.phase = "bet"; H.turn = -1; H.msg = "Bahisler açık"; bjDealer = [];
+    H.round++; H.phase = "bet"; H.turn = -1; H.msg = "Bets open"; bjDealer = [];
     for (const p of H.players) Object.assign(p, { bet: 0, hand: [], st: "", res: "", pay: 0 });
     bjArm(0); bjBroadcast();
   }
@@ -2039,7 +2039,7 @@
         bjSaveMine(null);
         if (me.pay) earn(me.pay, "blackjack");
         const net = me.pay - me.bet;
-        if (net >= GAME_ANNOUNCE) send({ type: "chat", text: `🃏 ${name} blackjack masasında ${me.res === "bj" ? "blackjack yaptı" : "kazandı"}, +${net} 🪙⁣game` });
+        if (net >= GAME_ANNOUNCE) send({ type: "chat", text: `🃏 ${name} ${me.res === "bj" ? "hit blackjack" : "won"} at the blackjack table, +${net} 🪙⁣game` });
       }
     }
     if (bjWant && !me && !bjHost && v.players.length < BJ_MAX && bjJoinAsked !== v.tid + v.round) { bjJoinAsked = v.tid + v.round; bjAct({ a: "join" }); }
@@ -2086,14 +2086,14 @@
       }
       if (ch) bjBroadcast();
     } else if (bjS && !on.has(bjS.host)) {
-      bjRefund(); bjS = null; bjNote = "Kurucu ayrıldı, masa kapandı."; bjRender();
+      bjRefund(); bjS = null; bjNote = "The host left, table closed."; bjRender();
     }
     if (bjEnd) bjRender();
   }, 1000);
   // ---- UI ----
   const bjPanel = document.createElement("div");
   bjPanel.id = "bjPanel"; bjPanel.hidden = true;
-  bjPanel.innerHTML = `<div id="bjBox" role="dialog" aria-label="Blackjack"><div class="bjhead"><h3>🃏 Blackjack</h3><span id="bjCoins"></span><button type="button" id="bjClose" title="Kapat">✖</button></div><div class="bjinfo" id="bjInfo"></div><div id="bjTable"></div><div class="bjctl" id="bjCtl"></div></div>`;
+  bjPanel.innerHTML = `<div id="bjBox" role="dialog" aria-label="Blackjack"><div class="bjhead"><h3>🃏 Blackjack</h3><span id="bjCoins"></span><button type="button" id="bjClose" title="Close">✖</button></div><div class="bjinfo" id="bjInfo"></div><div id="bjTable"></div><div class="bjctl" id="bjCtl"></div></div>`;
   document.body.append(bjPanel);
   const bjEl = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls || "", textContent: text ?? "" });
   function bjBtn(text, fn) { const b = bjEl("button", "", text); b.type = "button"; b.onclick = fn; return b; }
@@ -2111,28 +2111,28 @@
     const S = bjS, ctl = $("bjCtl"), tab = $("bjTable");
     ctl.replaceChildren(); tab.replaceChildren();
     if (!S) {
-      $("bjInfo").textContent = `${bjNote} Açık masa yok.${bjOpenPeers().length ? "" : " Başkalarıyla oynamak için aramada olmalısın."}`.trim();
-      ctl.append(bjBtn("Masayı kur", () => { bjWant = true; bjCreate(); }));
+      $("bjInfo").textContent = `${bjNote} No open table.${bjOpenPeers().length ? "" : " Join the call to play with others."}`.trim();
+      ctl.append(bjBtn("Open a table", () => { bjWant = true; bjCreate(); }));
       return;
     }
     const left = bjEnd ? Math.max(0, Math.ceil((bjEnd - Date.now()) / 1000)) : 0;
-    $("bjInfo").textContent = `Kurucu: ${S.host} · El ${S.round} · ${S.msg}${left ? ` · ⏱ ${left} sn` : ""}`;
+    $("bjInfo").textContent = `Host: ${S.host} · Hand ${S.round} · ${S.msg}${left ? ` · ⏱ ${left} s` : ""}`;
     const dv = bjVal(S.dealer);
-    tab.append(bjRow("Krupiye", "", S.dealer, S.phase === "done" || S.phase === "dealer" ? (dv > 21 ? "battı 💥" : bjIsBJ(S.dealer) ? "Blackjack!" : "") : "", "bjdeal"));
+    tab.append(bjRow("Dealer", "", S.dealer, S.phase === "done" || S.phase === "dealer" ? (dv > 21 ? "bust 💥" : bjIsBJ(S.dealer) ? "Blackjack!" : "") : "", "bjdeal"));
     const me = S.players.find((p) => p.n === name);
     S.players.forEach((p, i) => {
       const done = S.phase === "done" && p.bet, net = p.pay - p.bet;
-      const st = done ? { bj: `Blackjack! +${net}`, win: `Kazandı +${net}`, push: "Berabere", lose: `Kaybetti -${p.bet}` }[p.res]
-        : [p.bet ? `🪙 ${p.bet}` : S.phase === "bet" ? "bahis yok" : "izliyor", { stand: "kaldı", bust: "battı 💥", bj: "Blackjack!" }[p.st]].filter(Boolean).join(" · ");
+      const st = done ? { bj: `Blackjack! +${net}`, win: `Won +${net}`, push: "Push", lose: `Lost -${p.bet}` }[p.res]
+        : [p.bet ? `🪙 ${p.bet}` : S.phase === "bet" ? "no bet" : "watching", { stand: "stood", bust: "bust 💥", bj: "Blackjack!" }[p.st]].filter(Boolean).join(" · ");
       tab.append(bjRow(p.n + (p.n === S.host ? " 👑" : ""), nameColor(p.n), p.hand, st, i === S.turn ? "bjturn" : "",
         done ? (p.res === "win" || p.res === "bj" ? "bjwin" : p.res === "lose" ? "bjlose" : "") : ""));
     });
-    if (!me) { ctl.append(S.players.length < BJ_MAX ? bjBtn("Masaya otur", () => { bjWant = true; bjJoinAsked = ""; bjAct({ a: "join" }); }) : bjEl("span", "", "Masa dolu")); return; }
+    if (!me) { ctl.append(S.players.length < BJ_MAX ? bjBtn("Sit down", () => { bjWant = true; bjJoinAsked = ""; bjAct({ a: "join" }); }) : bjEl("span", "", "Table full")); return; }
     if (S.phase === "bet" && !me.bet && !bjMine) {
-      ctl.append(bjEl("span", "", "Bahis:"), ...BJ_BETS.map((n) => { const b = bjBtn(`${n} 🪙`, () => bjBet(n)); b.disabled = coins < n; return b; }));
+      ctl.append(bjEl("span", "", "Bet:"), ...BJ_BETS.map((n) => { const b = bjBtn(`${n} 🪙`, () => bjBet(n)); b.disabled = coins < n; return b; }));
     }
-    if (S.phase === "play" && S.players[S.turn] === me) ctl.append(bjBtn("Kart çek", () => bjAct({ a: "hit" })), bjBtn("Dur", () => bjAct({ a: "stand" })));
-    if (!me.bet || S.phase === "done") ctl.append(bjBtn("Masadan kalk", () => { bjWant = false; bjAct({ a: "leave" }); }));
+    if (S.phase === "play" && S.players[S.turn] === me) ctl.append(bjBtn("Hit", () => bjAct({ a: "hit" })), bjBtn("Stand", () => bjAct({ a: "stand" })));
+    if (!me.bet || S.phase === "done") ctl.append(bjBtn("Leave table", () => { bjWant = false; bjAct({ a: "leave" }); }));
   }
   function bjBet(n) {
     if (!bjS || bjS.phase !== "bet" || bjMine || !spend(n)) return;
@@ -2155,9 +2155,9 @@
   $("bjClose").onclick = bjClose;
   bjPanel.addEventListener("click", (e) => { if (e.target === bjPanel) bjClose(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !bjPanel.hidden) bjClose(); });
-  { // entry in the 🎮 Oyunlar popup
+  { // entry in the 🎮 Games popup
     const c = bjEl("div", "mcard");
-    c.append(bjEl("div", "pic", "🃏"), bjEl("div", "", "Blackjack"), bjEl("div", "price", "çok oyunculu · BJ 3:2"), bjBtn("Masaya otur", bjOpen));
+    c.append(bjEl("div", "pic", "🃏"), bjEl("div", "", "Blackjack"), bjEl("div", "price", "multiplayer · BJ 3:2"), bjBtn("Sit down", bjOpen));
     $("gameList").append(c);
   }
   // ---- end Blackjack JS ----
@@ -2170,24 +2170,24 @@
   let jp = null; // current round: { id, host, end, deps: [[name, coins]], seen, done, win, spinning }
   const jpMine = new Map(); // round id -> coins I put in (for refunds)
   const jpPot = (deps) => deps.reduce((s, [, n]) => s + n, 0);
-  const jpPct = (n, pot) => `%${(pot ? (n / pot) * 100 : 0).toFixed(1)}`;
+  const jpPct = (n, pot) => `${(pot ? (n / pot) * 100 : 0).toFixed(1)}%`;
   const jpPeerOpen = (who) => [...peers.values()].some((p) => p.name === who && p.dc?.readyState === "open");
   const jpClean = (d) => (Array.isArray(d) ? d : []).filter((x) => Array.isArray(x) && typeof x[0] === "string" && Number(x[1]) > 0).map(([w, n]) => [w.slice(0, 24), Math.floor(n)]);
   function jpSend(o, to) {
     const msg = JSON.stringify({ t: "jp", ...o });
     for (const p of peers.values()) if (p.dc?.readyState === "open" && (!to || p.name === to)) try { p.dc.send(msg); } catch {}
   }
-  // ui: a wide card in the 🎮 Oyunlar popup, plus a small "join" toast when someone opens a round
+  // ui: a wide card in the 🎮 Games popup, plus a small "join" toast when someone opens a round
   const jpCard = document.createElement("div");
   jpCard.className = "mcard"; jpCard.id = "jpCard";
-  jpCard.innerHTML = `<div class="pic">💰</div><div>Jackpot</div><div class="price">herkes yatırır · şansın = yatırdığın / pot · kazanan potun hepsini alır</div>
+  jpCard.innerHTML = `<div class="pic">💰</div><div>Jackpot</div><div class="price">everyone chips in · your odds = your stake / pot · the winner takes the whole pot</div>
     <div id="jpWrap"><div id="jpPtr">▼</div><div id="jpWheel"></div><div id="jpHub"></div></div>
     <div id="jpLegend"></div><div id="jpStatus"></div>
-    <div class="gopts"><button type="button" id="jpStart">🎡 Tur başlat</button>${JP_AMOUNTS.map((n) => `<button type="button" data-jp="${n}">+${n} 🪙</button>`).join("")}</div>`;
+    <div class="gopts"><button type="button" id="jpStart">🎡 Start round</button>${JP_AMOUNTS.map((n) => `<button type="button" data-jp="${n}">+${n} 🪙</button>`).join("")}</div>`;
   $("gameList").append(jpCard);
   const jpToast = document.createElement("div");
   jpToast.id = "jpToast"; jpToast.hidden = true;
-  jpToast.innerHTML = `<span></span><button type="button" id="jpJoin">Katıl</button><button type="button" id="jpToastX" title="Kapat">✖</button>`;
+  jpToast.innerHTML = `<span></span><button type="button" id="jpJoin">Join</button><button type="button" id="jpToastX" title="Close">✖</button>`;
   document.body.append(jpToast);
   function jpOpen() {
     jpToast.hidden = true; paintCoins(); $("gamePanel").hidden = false;
@@ -2195,7 +2195,7 @@
   }
   function jpPrompt(host) {
     if (host === name || !$("gamePanel").hidden) return;
-    jpToast.querySelector("span").textContent = `💰 ${host} Jackpot turu açtı!`;
+    jpToast.querySelector("span").textContent = `💰 ${host} started a Jackpot round!`;
     jpToast.hidden = false;
     setTimeout(() => { jpToast.hidden = true; }, JP_MS);
   }
@@ -2219,10 +2219,10 @@
     $("jpStart").hidden = live || !!jp?.spinning;
     jpCard.querySelectorAll("[data-jp]").forEach((b) => { b.hidden = !live; b.disabled = !live || left <= 0 || coins < Number(b.dataset.jp); });
     st.classList.toggle("jpWin", !!jp?.win && !jp.spinning);
-    if (!jp) st.textContent = "Aktif tur yok. Başlat, 30 sn içinde herkes katılsın.";
-    else if (live) st.textContent = `⏳ ${left} sn · host: ${jp.host}` + (mine ? ` · senin ${mine} 🪙 (${jpPct(deps.find((d) => d[0] === name)?.[1] || 0, pot)})` : "");
-    else if (jp.spinning) st.textContent = "🎡 Çark dönüyor…";
-    else if (jp.win) st.textContent = `🏆 ${jp.win.winner} kazandı: +${jp.win.pot} 🪙 (${jpPct(jp.deps.find((d) => d[0] === jp.win.winner)?.[1] || 0, jp.win.pot)})`;
+    if (!jp) st.textContent = "No active round. Start one and everyone has 30 s to join.";
+    else if (live) st.textContent = `⏳ ${left} s · host: ${jp.host}` + (mine ? ` · yours ${mine} 🪙 (${jpPct(deps.find((d) => d[0] === name)?.[1] || 0, pot)})` : "");
+    else if (jp.spinning) st.textContent = "🎡 Wheel spinning…";
+    else if (jp.win) st.textContent = `🏆 ${jp.win.winner} won: +${jp.win.pot} 🪙 (${jpPct(jp.deps.find((d) => d[0] === jp.win.winner)?.[1] || 0, jp.win.pot)})`;
     if (!jp?.spinning) jpWheel(deps);
   }
   const jpState = () => ({ a: "state", id: jp.id, host: jp.host, left: jp.end - Date.now(), deps: jp.deps });
@@ -2232,12 +2232,12 @@
     if (jp && !jp.done) return;
     jp = { id: Date.now() + Math.random(), host: name, end: Date.now() + JP_MS, deps: [], seen: Date.now() };
     jpResetWheel();
-    send({ type: "chat", text: `💰 ${name} Jackpot turu açtı! 30 sn içinde 🎮 Oyunlar → 💰 Jackpot'tan katıl​⁣game` });
+    send({ type: "chat", text: `💰 ${name} started a Jackpot round! Join within 30 s: 🎮 Games → 💰 Jackpot​⁣game` });
     jpSend(jpState()); jpPaint();
   }
   function jpDeposit(n) {
     if (!jp || jp.done || Date.now() >= jp.end) return;
-    if (jp.host !== name && !jpPeerOpen(jp.host)) return alert("Host'a bağlantı yok.");
+    if (jp.host !== name && !jpPeerOpen(jp.host)) return alert("No connection to the host.");
     if (!spend(n)) return;
     jpMine.set(jp.id, (jpMine.get(jp.id) || 0) + n);
     if (jp.host === name) { jpAdd(name, n); jpSend(jpState()); } else jpSend({ a: "dep", id: jp.id, n }, jp.host);
@@ -2253,12 +2253,12 @@
     const m = { a: "win", id: jp.id, host: name, deps, pot, winner, r };
     jpSend(m); jpWin(m);
     const pct = jpPct(deps.find((d) => d[0] === winner)[1], pot);
-    setTimeout(() => send({ type: "chat", text: `💰 ${winner} Jackpot'u kazandı: +${pot} 🪙 (şans ${pct}, ${deps.length} oyuncu)⁣game` }), JP_SPIN);
+    setTimeout(() => send({ type: "chat", text: `💰 ${winner} won the Jackpot: +${pot} 🪙 (odds ${pct}, ${deps.length} players)⁣game` }), JP_SPIN);
   }
   function jpWin(m) { // everyone, the host included
     const mine = jpMine.get(m.id) || 0, counted = m.deps.find((d) => d[0] === name)?.[1] || 0;
     jpMine.delete(m.id);
-    if (mine > counted) earn(mine - counted, "jackpot iade (geç kaldı)"); // deposit reached the host after the draw
+    if (mine > counted) earn(mine - counted, "jackpot refund (too late)"); // deposit reached the host after the draw
     if (m.winner === name && counted > 0) earn(m.pot, "jackpot 💰");
     if (counted > 0 && $("gamePanel").hidden) jpOpen();
     jp = { id: m.id, host: m.host, end: 0, deps: m.deps, done: true, win: m, spinning: true };
@@ -2283,7 +2283,7 @@
       if (jp?.id === m.id && jp.done) return;
       if (jp && !jp.done && jp.id !== m.id) { // two rounds at once: the older one wins
         if (m.id > jp.id) return;
-        if (jp.host === name) { jpSend({ a: "cancel", id: jp.id, host: name }); jpRefund(jp.id, "jackpot iptal, iade"); }
+        if (jp.host === name) { jpSend({ a: "cancel", id: jp.id, host: name }); jpRefund(jp.id, "jackpot canceled, refund"); }
       }
       const isNew = jp?.id !== m.id;
       jp = { id: m.id, host: m.host, end: Date.now() + Math.max(0, Math.min(JP_MS, Number(m.left) || 0)), deps: jpClean(m.deps), seen: Date.now() };
@@ -2295,7 +2295,7 @@
       if (!pot || !deps.some((d) => d[0] === m.winner)) return;
       jpWin({ ...m, deps, pot, r: Math.min(pot, Math.max(0, Number(m.r) || 0)) });
     } else if (m.a === "cancel") {
-      jpRefund(m.id, "jackpot iptal, iade");
+      jpRefund(m.id, "jackpot canceled, refund");
       if (jp?.id === m.id) { jp = null; jpPaint(); }
     }
   }
@@ -2303,8 +2303,8 @@
     if (!jp || jp.done) return;
     if (jp.host === name) { if (Date.now() >= jp.end) return jpDraw(); jpSend(jpState()); }
     else if (Date.now() - jp.seen > 5000) { // the host left (or lost the call) before the draw: refund my own deposit
-      add([document.createTextNode(`💰 ${jp.host} ayrıldı, Jackpot turu iptal`)], "sys");
-      jpRefund(jp.id, "jackpot iade");
+      add([document.createTextNode(`💰 ${jp.host} left, Jackpot round canceled`)], "sys");
+      jpRefund(jp.id, "jackpot refund");
       jp = null;
     }
     jpPaint();
@@ -2338,8 +2338,8 @@
   const ccSeries = new Map(), ccDone = new Set(); // name -> [{t: local receive time, c: coins}]; applied result ids
   const ccWrap = document.createElement("div");
   ccWrap.id = "ccWrap";
-  ccWrap.innerHTML = '<h4>📈 Coin grafiği</h4><div id="ccChart"></div><div id="ccLegend"></div>' +
-    '<div id="ccSeize"><b>⚖️ El koy</b><select id="ccTarget" aria-label="Kimin malına"></select><button type="button" id="ccStart">Oylama başlat</button><span id="ccNote"></span></div>';
+  ccWrap.innerHTML = '<h4>📈 Coin chart</h4><div id="ccChart"></div><div id="ccLegend"></div>' +
+    '<div id="ccSeize"><b>⚖️ Seize</b><select id="ccTarget" aria-label="Whose assets"></select><button type="button" id="ccStart">Start vote</button><span id="ccNote"></span></div>';
   $("gameBox").querySelector(".mhead").after(ccWrap);
   const ccAskEl = Object.assign(document.createElement("div"), { id: "ccAsk", hidden: true });
   document.body.append(ccAskEl);
@@ -2362,7 +2362,7 @@
     parent?.append(e);
     return e;
   }
-  const ccNum = (v) => Number(v).toLocaleString("tr-TR");
+  const ccNum = (v) => Number(v).toLocaleString("en-US");
   const ccTime = (t, sec) => new Date(t).toLocaleTimeString([], sec ? { hour: "2-digit", minute: "2-digit", second: "2-digit" } : { hour: "2-digit", minute: "2-digit" });
   function ccStep(max) { const raw = Math.max(max, 4) / 4, p = 10 ** Math.floor(Math.log10(raw)), f = raw / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p; }
   function ccRow(n, value, valueFirst) {
@@ -2378,12 +2378,12 @@
     sel.replaceChildren(...live.filter(([n]) => n !== name).map(([n]) => new Option(n, n)));
     if ([...sel.options].some((o) => o.value === keep)) sel.value = keep;
     $("ccLegend").replaceChildren(...live.map(([n, s]) => ccRow(n, s.at(-1).c)));
-    if (!live.length) { box.innerHTML = '<div id="ccEmpty">Henüz veri yok</div>'; return; }
+    if (!live.length) { box.innerHTML = '<div id="ccEmpty">No data yet</div>'; return; }
     const W = 640, H = 210, L = 52, R = live.length <= 4 ? 84 : 14, T = 10, B = 24, pw = W - L - R, ph = H - T - B;
     const now = Date.now(), t0 = Math.min(now - 60000, ...live.map(([, s]) => s[0].t)), span = now - t0;
     const maxC = Math.max(...live.flatMap(([, s]) => s.map((p) => p.c))), step = ccStep(maxC), ymax = step * Math.max(1, Math.ceil(maxC / step));
     const x = (t) => L + (t - t0) / span * pw, y = (c) => T + ph - c / ymax * ph;
-    const svg = ccEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Coin miktarı, zaman içinde, kişi başına bir çizgi" });
+    const svg = ccEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Coin balance over time, one line per person" });
     for (let v = 0; v <= ymax + 1e-9; v += step) {
       ccEl("line", { class: "ccgrid", x1: L, x2: L + pw, y1: y(v), y2: y(v) }, svg);
       ccEl("text", { class: "ccax", x: L - 6, y: y(v) + 4, "text-anchor": "end" }, svg).textContent = ccNum(v);
@@ -2430,19 +2430,19 @@
   const ccNote = (t) => { $("ccNote").textContent = t; };
   $("ccStart").onclick = () => {
     const target = $("ccTarget").value, now = Date.now(), wait = Number(localStorage.getItem("ccLastVote") || 0) + CC_CD - now;
-    if (!target) return ccNote("Grafikte senden başka kimse yok.");
-    if (ccVote || ccAsk || now < ccBusyUntil) return ccNote("Şu an başka bir oylama var.");
-    if (wait > 0) return ccNote(`Yeni oylama için ${Math.ceil(wait / 1000)} sn bekle.`);
+    if (!target) return ccNote("Nobody but you is on the chart.");
+    if (ccVote || ccAsk || now < ccBusyUntil) return ccNote("Another vote is already running.");
+    if (wait > 0) return ccNote(`Wait ${Math.ceil(wait / 1000)} s before a new vote.`);
     const live = new Set(ccLive().map(([n]) => n)), bal = ccSeries.get(target)?.at(-1)?.c;
-    if (!ccOpen().some((p) => p.ccName === target) || bal == null) return ccNote(`${target} çağrıda değil.`);
+    if (!ccOpen().some((p) => p.ccName === target) || bal == null) return ccNote(`${target} is not in the call.`);
     const voters = [...new Set(ccOpen().map((p) => p.ccName).filter((n) => n && n !== target && n !== name && live.has(n)))];
     const id = String(now);
     ccVote = { id, target, bal, voters: new Set(voters), answered: new Set(), no: new Set(), timer: setTimeout(ccTally, CC_VOTE_MS + 1500) };
     ccBusyUntil = now + CC_VOTE_MS + 3000;
     localStorage.setItem("ccLastVote", now);
     ccSendAll({ t: "cc", a: "start", id, from: name, target, bal, voters });
-    send({ type: "chat", text: `⚖️ ${name}, ${target} adlı kişinin mal varlığına (🪙 ${ccNum(bal)}) el koymak için oylama başlattı. 10 sn içinde oy vermeyen evet sayılır.⁣game` });
-    ccNote(`Oylama başladı (${voters.length} seçmen)…`);
+    send({ type: "chat", text: `⚖️ ${name} started a vote to seize ${target}'s assets (🪙 ${ccNum(bal)}). Anyone who doesn't vote within 10 s counts as yes.⁣game` });
+    ccNote(`Vote started (${voters.length} voters)…`);
     if (!voters.length) ccTally();
   };
   function ccTally() {
@@ -2454,9 +2454,9 @@
     const res = { t: "cc", a: "res", id: v.id, from: name, target: v.target, pass, yes, total, bal: v.bal, share, to };
     ccSendAll(res); ccApply(res);
     send({ type: "chat", text: pass
-      ? `⚖️ Oylama kabul (${yes}/${total} evet): ${v.target} adlı kişinin 🪙 ${ccNum(v.bal)} varlığına el konuldu, ${to.length} kişiye +${ccNum(share)} 🪙⁣game`
-      : `⚖️ Oylama reddedildi (${yes}/${total} evet): ${v.target} malını korudu⁣game` });
-    ccNote(pass ? "Kabul edildi." : "Reddedildi.");
+      ? `⚖️ Vote passed (${yes}/${total} yes): ${v.target}'s 🪙 ${ccNum(v.bal)} seized, +${ccNum(share)} 🪙 each to ${to.length} people⁣game`
+      : `⚖️ Vote rejected (${yes}/${total} yes): ${v.target} keeps their assets⁣game` });
+    ccNote(pass ? "Passed." : "Rejected.");
   }
   function ccApply(r) { // only ever called for a live result (data channel or the starter's own tally)
     ccBusyUntil = 0; ccCloseAsk();
@@ -2466,10 +2466,10 @@
     if (r.target === name) {
       coins = Number(localStorage.getItem("coins") ?? coins);
       const lost = coins;
-      if (lost > 0 && spend(lost)) add([document.createTextNode(`-${lost} 🪙 el konuldu`)], "sys");
+      if (lost > 0 && spend(lost)) add([document.createTextNode(`-${lost} 🪙 seized`)], "sys");
     } else if (Array.isArray(r.to) && r.to.includes(name)) {
       const share = Math.floor(Number(r.share));
-      if (share > 0 && share <= Number(r.bal)) earn(share, `el koyma: ${r.target}`);
+      if (share > 0 && share <= Number(r.bal)) earn(share, `seizure: ${r.target}`);
     }
     setTimeout(ccSample, 300); // the chart shows the new balances right away
   }
@@ -2478,14 +2478,14 @@
     const end = Date.now() + CC_VOTE_MS, msg = document.createElement("span"), sec = document.createElement("span");
     msg.textContent = text; sec.className = "ccsec";
     ccAskEl.replaceChildren(msg);
-    if (onVote) for (const [label, yes] of [["✅ Evet", true], ["❌ Hayır", false]]) {
+    if (onVote) for (const [label, yes] of [["✅ Yes", true], ["❌ No", false]]) {
       const b = Object.assign(document.createElement("button"), { type: "button", textContent: label });
       b.dataset.vote = yes ? "yes" : "no";
       b.onclick = () => { onVote(yes); ccCloseAsk(); };
       ccAskEl.append(b);
     }
     ccAskEl.append(sec);
-    const tick = () => { const left = end - Date.now(); if (left <= 0) return ccCloseAsk(); sec.textContent = `${Math.ceil(left / 1000)} sn`; };
+    const tick = () => { const left = end - Date.now(); if (left <= 0) return ccCloseAsk(); sec.textContent = `${Math.ceil(left / 1000)} s`; };
     tick(); ccAsk = setInterval(tick, 250); ccAskEl.hidden = false;
   }
   function ccCloseAsk() { clearInterval(ccAsk); ccAsk = null; ccAskEl.hidden = true; }
@@ -2498,9 +2498,9 @@
       if (typeof m.id !== "string" || typeof m.target !== "string") return;
       ccBusyUntil = Date.now() + CC_VOTE_MS + 3000;
       const from = peer.ccName || peer.name;
-      if (m.target === name) return ccShowAsk(`⚖️ ${from} senin mal varlığına el koymak için oylama başlattı!`, null);
+      if (m.target === name) return ccShowAsk(`⚖️ ${from} started a vote to seize your assets!`, null);
       if (!Array.isArray(m.voters) || !m.voters.includes(name)) return;
-      ccShowAsk(`⚖️ ${from}, ${m.target} adlı kişinin 🪙 ${ccNum(Number(m.bal) || 0)} varlığına el koymak istiyor. Kabul? (cevap vermezsen evet sayılır)`,
+      ccShowAsk(`⚖️ ${from} wants to seize ${m.target}'s 🪙 ${ccNum(Number(m.bal) || 0)}. Agree? (no answer counts as yes)`,
         (yes) => ccSendTo(dc, { t: "cc", a: "vote", id: m.id, yes: !!yes }));
     } else if (m.a === "vote") {
       const v = ccVote, who = peer.ccName;
@@ -2532,17 +2532,17 @@
 <script>
 (() => {
   const KEY = "uiTheme", root = document.documentElement, logEl = document.getElementById("log");
-  const THEMES = [["default", "Varsayılan"], ["msn", "MSN Messenger"], ["msn-dark", "MSN Messenger (Koyu)"]];
+  const THEMES = [["default", "Default"], ["msn", "MSN Messenger"], ["msn-dark", "MSN Messenger (Dark)"]];
   const applyUi = (t) => { root.classList.toggle("msn", t === "msn" || t === "msn-dark"); root.classList.toggle("msn-dark", t === "msn-dark"); };
   const setUiTheme = (t) => { applyUi(t); try { localStorage.setItem(KEY, t); } catch {} };
   addEventListener("storage", (e) => { if (e.key === KEY) applyUi(e.newValue); }); // other tabs
-  const gear = Object.assign(document.createElement("button"), { type: "button", id: "themeGear", title: "Ayarlar: tema", textContent: "⚙️" });
+  const gear = Object.assign(document.createElement("button"), { type: "button", id: "themeGear", title: "Settings: theme", textContent: "⚙️" });
   document.getElementById("meCoins").after(gear);
   const pop = Object.assign(document.createElement("div"), { id: "themePop", hidden: true });
-  pop.setAttribute("role", "dialog"); pop.setAttribute("aria-label", "Ayarlar");
-  pop.innerHTML = `<div class="thead">⚙️ Ayarlar</div><div class="tbody"><div class="tlabel">Tema</div>` +
+  pop.setAttribute("role", "dialog"); pop.setAttribute("aria-label", "Settings");
+  pop.innerHTML = `<div class="thead">⚙️ Settings</div><div class="tbody"><div class="tlabel">Theme</div>` +
     THEMES.map(([id, label]) => `<label><input type="radio" name="uiTheme" value="${id}"> ${label}</label>`).join("") +
-    `<div class="tnote">Sadece bu tarayıcıda kaydedilir.</div></div>`;
+    `<div class="tnote">Saved in this browser only.</div></div>`;
   document.body.append(pop);
   pop.addEventListener("change", (e) => setUiTheme(e.target.value));
   gear.onclick = (e) => {
@@ -2556,7 +2556,7 @@
   };
   document.addEventListener("click", (e) => { if (!pop.hidden && !pop.contains(e.target)) pop.hidden = true; });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") pop.hidden = true; });
-  // Chat lines for the MSN look: CSS turns data-name into "<name> diyor ki:", and folds the header
+  // Chat lines for the MSN look: CSS turns data-name into "<name> says:", and folds the header
   // when the same person writes again right after (class "cont"). Harmless in the default theme.
   const tag = (d) => {
     const f = d.nodeType === 1 && d.querySelector(":scope > .from");
