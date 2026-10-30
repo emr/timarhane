@@ -169,9 +169,9 @@
  },
  {
   "id": 29,
-  "title": "Videolar 2'li satırlar, sidebar genişletme (netleştirme bekliyor)",
+  "title": "İPTAL: Videolar 2'li satırlar, sidebar genişletme",
   "by": "emo",
-  "status": "todo"
+  "status": "done"
  },
  {
   "id": 30,
@@ -303,7 +303,7 @@
   "id": 51,
   "title": "MSN titreşimi: ekranı titret (nudge)",
   "by": "emo",
-  "status": "doing"
+  "status": "done"
  },
  {
   "id": 52,
@@ -315,6 +315,12 @@
   "id": 53,
   "title": "Market: seri bomba güçlendirmesi (bir süre bekleme süresi yok)",
   "by": "hasan",
-  "status": "todo"
+  "status": "doing"
+ },
+ {
+  "id": 54,
+  "title": "Atom bombası: mantar bulutu, tek yavaş beyaz parlama, sarsıntı, gümbürtü (yanıp sönme yok)",
+  "by": "ZAhmet",
+  "status": "doing"
  }
 ]
