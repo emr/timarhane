@@ -406,5 +406,11 @@
   "title": "Oyunlara kasa avantajı: slot oyuncu lehine (~%129), yazı-tura/zar adil → hafif kayıp, kayıplar görünsün",
   "by": "emo",
   "status": "done"
+ },
+ {
+  "id": 69,
+  "title": "Yeni para birimi + borsa: alış/satış emirleri (emir defteri)",
+  "by": "emo",
+  "status": "doing"
  }
 ]

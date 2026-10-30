@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.46">
+<meta name="app-version" content="2026-10-30.47">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -209,6 +209,33 @@
   #jpToast[hidden] { display: none; }
   #jpToast button { padding: .25rem .6rem; }
   /* ---- end Jackpot CSS ---- */
+  /* ===== Coin chart + seize vote (kanban #66/#67): CSS ===== */
+  #ccWrap { margin: 0 0 .8rem; padding: .6rem .75rem; border: 1px solid var(--border); border-radius: 12px; background: var(--input); }
+  #ccWrap h4 { margin: 0 0 .3rem; font-size: 14px; }
+  #ccChart { position: relative; }
+  #ccChart svg { display: block; width: 100%; height: auto; overflow: visible; touch-action: none; }
+  #ccChart .ccax { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+  #ccChart .ccgrid { stroke: var(--border); stroke-width: 1; }
+  #ccChart .ccline { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  #ccChart .ccdot { stroke: var(--input); stroke-width: 2; }
+  #ccChart .cclbl { fill: var(--fg); font-size: 11px; }
+  #ccChart .ccx { stroke: var(--muted); stroke-width: 1; }
+  #ccEmpty { color: var(--muted); font-size: 13px; padding: 1.5rem 0; text-align: center; }
+  #ccTip { position: absolute; top: 4px; pointer-events: none; background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 8px; padding: .35rem .55rem; font-size: 12px; box-shadow: 0 4px 14px rgba(0, 0, 0, .3); white-space: nowrap; z-index: 2; }
+  #ccTip .cct { color: var(--muted); margin-bottom: .15rem; }
+  .ccrow { display: inline-flex; align-items: center; gap: .35rem; }
+  #ccTip .ccrow { display: flex; }
+  .cckey { display: inline-block; width: 14px; height: 0; border-top: 2px solid; border-radius: 1px; }
+  #ccLegend { display: flex; flex-wrap: wrap; gap: .25rem .9rem; font-size: 13px; margin-top: .25rem; }
+  #ccLegend .ccv, #ccTip .ccn { color: var(--muted); font-variant-numeric: tabular-nums; }
+  #ccTip .ccv { font-weight: bold; font-variant-numeric: tabular-nums; }
+  #ccSeize { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-top: .6rem; padding-top: .6rem; border-top: 1px solid var(--border); font-size: 14px; }
+  #ccSeize select { padding: .2rem .4rem; }
+  #ccNote { color: var(--muted); font-size: 13px; }
+  #ccAsk { position: fixed; left: 50%; bottom: 5rem; transform: translateX(-50%); z-index: 60; background: var(--bg); color: var(--fg); border: 2px solid var(--gold); border-radius: 12px; padding: .7rem .9rem; box-shadow: 0 8px 30px rgba(0, 0, 0, .45); display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; max-width: min(520px, 92vw); font-size: 14px; }
+  #ccAsk[hidden] { display: none; }
+  #ccAsk .ccsec { font-weight: bold; font-variant-numeric: tabular-nums; min-width: 3em; }
+  /* ===== end coin chart CSS ===== */
 </style>
 <!-- ===== MSN theme + theme picker (kanban #57): CSS. The JS block is at the end of <body>. ===== -->
 <script>try { const t = localStorage.getItem("uiTheme"); if (t === "msn" || t === "msn-dark") document.documentElement.classList.add("msn"); if (t === "msn-dark") document.documentElement.classList.add("msn-dark"); } catch {} /* before first paint: no flash */</script>
@@ -2300,6 +2327,205 @@
   };
   jpPaint();
   // ---- end Jackpot JS ----
+  // ===== Coin chart + seize vote (kanban #66/#67): JS. Every 30 s (and once per new call connection) each client sends
+  // {t:"cc",a:"bal"} with its balance over the "img" data channel; the 🎮 popup draws one line per online person.
+  // "⚖️ El koy": the starter sends {a:"start"} to its peers, voters answer {a:"vote"} within 10 s (silence = yes, starter = yes),
+  // the starter tallies and sends {a:"res"}. Payouts only happen on that live data-channel message; the chat lines are plain
+  // grey "game" lines, so history replays can never start a vote or pay anyone. =====
+  const CC_MAX = 30, CC_VOTE_MS = 10000, CC_CD = 120000, CC_NS = "http://www.w3.org/2000/svg";
+  let ccEvery = 30000, ccTimer = 0, ccVote = null, ccAsk = null, ccBusyUntil = 0;
+  const ccSeries = new Map(), ccDone = new Set(); // name -> [{t: local receive time, c: coins}]; applied result ids
+  const ccWrap = document.createElement("div");
+  ccWrap.id = "ccWrap";
+  ccWrap.innerHTML = '<h4>📈 Coin grafiği</h4><div id="ccChart"></div><div id="ccLegend"></div>' +
+    '<div id="ccSeize"><b>⚖️ El koy</b><select id="ccTarget" aria-label="Kimin malına"></select><button type="button" id="ccStart">Oylama başlat</button><span id="ccNote"></span></div>';
+  $("gameBox").querySelector(".mhead").after(ccWrap);
+  const ccAskEl = Object.assign(document.createElement("div"), { id: "ccAsk", hidden: true });
+  document.body.append(ccAskEl);
+  function ccAdd(n, c) {
+    if (typeof n !== "string" || !n || !Number.isFinite(c) || c < 0) return;
+    const s = ccSeries.get(n) || [];
+    s.push({ t: Date.now(), c: Math.floor(c) });
+    if (s.length > CC_MAX) s.shift();
+    ccSeries.set(n, s);
+  }
+  const ccLive = () => { const now = Date.now(); return [...ccSeries].filter(([, s]) => now - s.at(-1).t < ccEvery * 2.5).sort((a, b) => a[0].localeCompare(b[0])); };
+  const ccOpen = () => [...peers.values()].filter((p) => p.dc?.readyState === "open" && !mod.kick.has(p.name));
+  const ccSendTo = (dc, m) => { try { dc.send(JSON.stringify(m)); } catch {} };
+  const ccSendAll = (m) => ccOpen().forEach((p) => ccSendTo(p.dc, m));
+  const ccBal = () => ({ t: "cc", a: "bal", name, coins: Number(localStorage.getItem("coins") ?? coins), at: Date.now() });
+  function ccSample() { const m = ccBal(); ccAdd(name, m.coins); ccSendAll(m); ccDraw(); }
+  function ccEl(tag, attrs, parent) {
+    const e = document.createElementNS(CC_NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    parent?.append(e);
+    return e;
+  }
+  const ccNum = (v) => Number(v).toLocaleString("tr-TR");
+  const ccTime = (t, sec) => new Date(t).toLocaleTimeString([], sec ? { hour: "2-digit", minute: "2-digit", second: "2-digit" } : { hour: "2-digit", minute: "2-digit" });
+  function ccStep(max) { const raw = Math.max(max, 4) / 4, p = 10 ** Math.floor(Math.log10(raw)), f = raw / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p; }
+  function ccRow(n, value, valueFirst) {
+    const r = document.createElement("span"), k = document.createElement("span"), a = document.createElement("span"), b = document.createElement("span");
+    r.className = "ccrow"; k.className = "cckey"; k.style.borderColor = nameColor(n);
+    a.className = "ccn"; a.textContent = n; b.className = "ccv"; b.textContent = `🪙 ${ccNum(value)}`;
+    r.append(k, ...(valueFirst ? [b, a] : [a, b]));
+    return r;
+  }
+  function ccDraw() {
+    if ($("gamePanel").hidden) return;
+    const live = ccLive(), box = $("ccChart"), sel = $("ccTarget"), keep = sel.value;
+    sel.replaceChildren(...live.filter(([n]) => n !== name).map(([n]) => new Option(n, n)));
+    if ([...sel.options].some((o) => o.value === keep)) sel.value = keep;
+    $("ccLegend").replaceChildren(...live.map(([n, s]) => ccRow(n, s.at(-1).c)));
+    if (!live.length) { box.innerHTML = '<div id="ccEmpty">Henüz veri yok</div>'; return; }
+    const W = 640, H = 210, L = 52, R = live.length <= 4 ? 84 : 14, T = 10, B = 24, pw = W - L - R, ph = H - T - B;
+    const now = Date.now(), t0 = Math.min(now - 60000, ...live.map(([, s]) => s[0].t)), span = now - t0;
+    const maxC = Math.max(...live.flatMap(([, s]) => s.map((p) => p.c))), step = ccStep(maxC), ymax = step * Math.max(1, Math.ceil(maxC / step));
+    const x = (t) => L + (t - t0) / span * pw, y = (c) => T + ph - c / ymax * ph;
+    const svg = ccEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Coin miktarı, zaman içinde, kişi başına bir çizgi" });
+    for (let v = 0; v <= ymax + 1e-9; v += step) {
+      ccEl("line", { class: "ccgrid", x1: L, x2: L + pw, y1: y(v), y2: y(v) }, svg);
+      ccEl("text", { class: "ccax", x: L - 6, y: y(v) + 4, "text-anchor": "end" }, svg).textContent = ccNum(v);
+    }
+    for (let i = 0; i <= 3; i++) {
+      const t = t0 + span * i / 3;
+      ccEl("text", { class: "ccax", x: x(t), y: H - 6, "text-anchor": ["start", "middle", "middle", "end"][i] }, svg).textContent = ccTime(t, span < 180000);
+    }
+    const ends = [];
+    for (const [n, s] of live) {
+      const color = nameColor(n), last = s.at(-1);
+      if (s.length > 1) ccEl("path", { class: "ccline", style: `stroke:${color}`, d: s.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)} ${y(p.c).toFixed(1)}`).join("") }, svg);
+      ccEl("circle", { class: "ccdot", style: `fill:${color}`, cx: x(last.t), cy: y(last.c), r: 4 }, svg);
+      ends.push({ n, y: y(last.c) });
+    }
+    if (live.length <= 4) { // direct labels in the right margin, nudged apart so they never overlap
+      ends.sort((a, b) => a.y - b.y);
+      ends.forEach((e, i) => { e.ly = Math.max(e.y, i ? ends[i - 1].ly + 13 : T + 4); });
+      for (let i = ends.length - 1; i >= 0; i--) ends[i].ly = Math.min(ends[i].ly, i < ends.length - 1 ? ends[i + 1].ly - 13 : T + ph);
+      for (const e of ends) ccEl("text", { class: "cclbl", x: L + pw + 8, y: e.ly + 4 }, svg).textContent = e.n.length > 11 ? e.n.slice(0, 10) + "…" : e.n;
+    }
+    // hover: the crosshair snaps to the nearest sample time; one tooltip lists every person's value at that time
+    const xl = ccEl("line", { class: "ccx", y1: T, y2: T + ph, visibility: "hidden" }, svg);
+    const hit = ccEl("rect", { x: L, y: T, width: pw, height: ph, fill: "transparent" }, svg);
+    const tip = Object.assign(document.createElement("div"), { id: "ccTip", hidden: true });
+    const times = [...new Set(live.flatMap(([, s]) => s.map((p) => p.t)))];
+    hit.onpointermove = (e) => {
+      const r = svg.getBoundingClientRect(), t = t0 + ((e.clientX - r.left) / r.width * W - L) / pw * span;
+      const ts = times.reduce((a, b) => (Math.abs(b - t) < Math.abs(a - t) ? b : a));
+      const rows = live.map(([n, s]) => [n, s.filter((p) => p.t <= ts).at(-1)]).filter(([, p]) => p);
+      xl.setAttribute("x1", x(ts)); xl.setAttribute("x2", x(ts)); xl.setAttribute("visibility", "visible");
+      const head = Object.assign(document.createElement("div"), { className: "cct", textContent: ccTime(ts, true) });
+      tip.replaceChildren(head, ...rows.map(([n, p]) => ccRow(n, p.c, true)));
+      tip.hidden = false;
+      const px = x(ts) / W * r.width;
+      tip.style.left = (px > r.width / 2 ? px - tip.offsetWidth - 10 : px + 10) + "px";
+    };
+    hit.onpointerleave = () => { tip.hidden = true; xl.setAttribute("visibility", "hidden"); };
+    box.replaceChildren(svg, tip);
+  }
+  $("gameBtn").addEventListener("click", () => setTimeout(ccDraw));
+
+  // ---- seize vote ----
+  const ccNote = (t) => { $("ccNote").textContent = t; };
+  $("ccStart").onclick = () => {
+    const target = $("ccTarget").value, now = Date.now(), wait = Number(localStorage.getItem("ccLastVote") || 0) + CC_CD - now;
+    if (!target) return ccNote("Grafikte senden başka kimse yok.");
+    if (ccVote || ccAsk || now < ccBusyUntil) return ccNote("Şu an başka bir oylama var.");
+    if (wait > 0) return ccNote(`Yeni oylama için ${Math.ceil(wait / 1000)} sn bekle.`);
+    const live = new Set(ccLive().map(([n]) => n)), bal = ccSeries.get(target)?.at(-1)?.c;
+    if (!ccOpen().some((p) => p.ccName === target) || bal == null) return ccNote(`${target} çağrıda değil.`);
+    const voters = [...new Set(ccOpen().map((p) => p.ccName).filter((n) => n && n !== target && n !== name && live.has(n)))];
+    const id = String(now);
+    ccVote = { id, target, bal, voters: new Set(voters), answered: new Set(), no: new Set(), timer: setTimeout(ccTally, CC_VOTE_MS + 1500) };
+    ccBusyUntil = now + CC_VOTE_MS + 3000;
+    localStorage.setItem("ccLastVote", now);
+    ccSendAll({ t: "cc", a: "start", id, from: name, target, bal, voters });
+    send({ type: "chat", text: `⚖️ ${name}, ${target} adlı kişinin mal varlığına (🪙 ${ccNum(bal)}) el koymak için oylama başlattı. 10 sn içinde oy vermeyen evet sayılır.⁣game` });
+    ccNote(`Oylama başladı (${voters.length} seçmen)…`);
+    if (!voters.length) ccTally();
+  };
+  function ccTally() {
+    const v = ccVote;
+    if (!v) return;
+    clearTimeout(v.timer); ccVote = null;
+    const total = v.voters.size + 1, yes = total - v.no.size, pass = yes * 2 >= total;
+    const to = [...v.voters, name], share = Math.floor(v.bal / to.length);
+    const res = { t: "cc", a: "res", id: v.id, from: name, target: v.target, pass, yes, total, bal: v.bal, share, to };
+    ccSendAll(res); ccApply(res);
+    send({ type: "chat", text: pass
+      ? `⚖️ Oylama kabul (${yes}/${total} evet): ${v.target} adlı kişinin 🪙 ${ccNum(v.bal)} varlığına el konuldu, ${to.length} kişiye +${ccNum(share)} 🪙⁣game`
+      : `⚖️ Oylama reddedildi (${yes}/${total} evet): ${v.target} malını korudu⁣game` });
+    ccNote(pass ? "Kabul edildi." : "Reddedildi.");
+  }
+  function ccApply(r) { // only ever called for a live result (data channel or the starter's own tally)
+    ccBusyUntil = 0; ccCloseAsk();
+    if (ccDone.has(r.from + r.id)) return;
+    ccDone.add(r.from + r.id);
+    if (!r.pass) return;
+    if (r.target === name) {
+      coins = Number(localStorage.getItem("coins") ?? coins);
+      const lost = coins;
+      if (lost > 0 && spend(lost)) add([document.createTextNode(`-${lost} 🪙 el konuldu`)], "sys");
+    } else if (Array.isArray(r.to) && r.to.includes(name)) {
+      const share = Math.floor(Number(r.share));
+      if (share > 0 && share <= Number(r.bal)) earn(share, `el koyma: ${r.target}`);
+    }
+    setTimeout(ccSample, 300); // the chart shows the new balances right away
+  }
+  function ccShowAsk(text, onVote) {
+    ccCloseAsk();
+    const end = Date.now() + CC_VOTE_MS, msg = document.createElement("span"), sec = document.createElement("span");
+    msg.textContent = text; sec.className = "ccsec";
+    ccAskEl.replaceChildren(msg);
+    if (onVote) for (const [label, yes] of [["✅ Evet", true], ["❌ Hayır", false]]) {
+      const b = Object.assign(document.createElement("button"), { type: "button", textContent: label });
+      b.dataset.vote = yes ? "yes" : "no";
+      b.onclick = () => { onVote(yes); ccCloseAsk(); };
+      ccAskEl.append(b);
+    }
+    ccAskEl.append(sec);
+    const tick = () => { const left = end - Date.now(); if (left <= 0) return ccCloseAsk(); sec.textContent = `${Math.ceil(left / 1000)} sn`; };
+    tick(); ccAsk = setInterval(tick, 250); ccAskEl.hidden = false;
+  }
+  function ccCloseAsk() { clearInterval(ccAsk); ccAsk = null; ccAskEl.hidden = true; }
+  function ccRecv(peer, dc, m) {
+    if (m.a === "bal") {
+      if (typeof m.name !== "string") return;
+      peer.ccName = m.name.slice(0, 24);
+      ccAdd(peer.ccName, Number(m.coins)); ccDraw();
+    } else if (m.a === "start") {
+      if (typeof m.id !== "string" || typeof m.target !== "string") return;
+      ccBusyUntil = Date.now() + CC_VOTE_MS + 3000;
+      const from = peer.ccName || peer.name;
+      if (m.target === name) return ccShowAsk(`⚖️ ${from} senin mal varlığına el koymak için oylama başlattı!`, null);
+      if (!Array.isArray(m.voters) || !m.voters.includes(name)) return;
+      ccShowAsk(`⚖️ ${from}, ${m.target} adlı kişinin 🪙 ${ccNum(Number(m.bal) || 0)} varlığına el koymak istiyor. Kabul? (cevap vermezsen evet sayılır)`,
+        (yes) => ccSendTo(dc, { t: "cc", a: "vote", id: m.id, yes: !!yes }));
+    } else if (m.a === "vote") {
+      const v = ccVote, who = peer.ccName;
+      if (!v || m.id !== v.id || !v.voters.has(who) || v.answered.has(who)) return;
+      v.answered.add(who);
+      if (m.yes === false) v.no.add(who);
+      if (v.answered.size === v.voters.size) ccTally(); // everyone answered: no need to wait
+    } else if (m.a === "res") {
+      if (typeof m.id === "string" && typeof m.target === "string" && m.from === peer.ccName) ccApply(m);
+    }
+  }
+  const ccWire = wireImages;
+  wireImages = function (peer, dc) {
+    ccWire(peer, dc);
+    dc.addEventListener("message", (e) => {
+      if (typeof e.data !== "string" || mod.kick.has(peer.name)) return;
+      let m;
+      try { m = JSON.parse(e.data); } catch { return; }
+      if (m?.t === "cc") ccRecv(peer, dc, m);
+    });
+    const hi = () => ccSendTo(dc, ccBal()); // once on connect, so the newcomer's chart fills right away
+    if (dc.readyState === "open") hi(); else dc.addEventListener("open", hi);
+  };
+  ccSample();
+  ccTimer = setInterval(ccSample, ccEvery);
+  // ===== end coin chart JS =====
 </script>
 <!-- ===== MSN theme + theme picker (kanban #57): JS. Choice per browser in localStorage "uiTheme" ("default" | "msn"). ===== -->
 <script>
