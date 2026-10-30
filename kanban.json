@@ -436,5 +436,11 @@
   "title": "envanter özelliği: satın alınanlar kullanılmaya hazır olarak beklesin",
   "by": "emo",
   "status": "todo"
+ },
+ {
+  "id": 74,
+  "title": "Order book should be persistent",
+  "by": "host",
+  "status": "doing"
  }
 ]
