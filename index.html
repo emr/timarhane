@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.39">
+<meta name="app-version" content="2026-10-30.40">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -157,6 +157,101 @@
   body.nudge { animation: nudge .7s linear; }
   @media (prefers-reduced-motion: reduce) { body.nudge { animation: nudgeFlash .7s ease-out; outline: 4px solid transparent; outline-offset: -4px; } }
 </style>
+<!-- ===== MSN theme + theme picker (kanban #57): CSS. The JS block is at the end of <body>. ===== -->
+<script>try { if (localStorage.getItem("uiTheme") === "msn") document.documentElement.classList.add("msn"); } catch {} /* before first paint: no flash */</script>
+<style id="msn-theme">
+  /* ⚙️ next to the coins in the top-right box + its settings popup (both themes) */
+  #themeGear { padding: 0 .1rem; border: 0; background: none; font-size: 15px; line-height: 1; transition: transform .2s; }
+  #themeGear:hover { transform: rotate(40deg); }
+  #themePop { position: fixed; z-index: 30; min-width: 210px; background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 28px rgba(0, 0, 0, .4); font-size: 14px; overflow: hidden; }
+  #themePop[hidden] { display: none; }
+  #themePop .thead { padding: .45rem .8rem; font-weight: bold; border-bottom: 1px solid var(--border); }
+  #themePop .tbody { padding: .5rem .6rem .6rem; display: flex; flex-direction: column; gap: .2rem; }
+  #themePop .tlabel, #themePop .tnote { color: var(--muted); font-size: 12px; padding: 0 .3rem; }
+  #themePop label { display: flex; align-items: center; gap: .45rem; padding: .3rem .35rem; border-radius: 6px; cursor: pointer; }
+  #themePop label:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  #themePop input { flex: none; margin: 0; padding: 0; accent-color: var(--accent); }
+
+  /* ---- MSN Messenger theme (html.msn): an original CSS-only recreation of the mid-2000s Messenger look ---- */
+  :root.msn { --bg: #eef4fc; --fg: #000000; --muted: #6e6e6e; --border: #a5bad7; --input: #ffffff; --btn: #e7f0fb; --stagebg: #000000;
+    --blue: #0b56c4; --green: #2e8b22; --pink: #c2187a; --gold: #a86f00; --orange: #d0610a; --purple: #7a3fc4; --teal: #0e7c86; --red: #c8241b;
+    --accent: #3c7fb1; --ok: #4fc63b; --warn: #d0610a; --overlay: rgba(30, 60, 110, .35); color-scheme: light;
+    --msn-title: linear-gradient(#5d9ff1 0%, #3479dc 46%, #1f5fca 54%, #2d74d9 100%);
+    --msn-pane: linear-gradient(#fbfdff, #e4edf9);
+    --msn-on: radial-gradient(circle at 35% 30%, #eaffdf 0 12%, #4fc63b 48%, #23830f 100%);
+    --msn-away: radial-gradient(circle at 35% 30%, #fff6d6 0 12%, #f6a623 48%, #b8670a 100%);
+    --msn-busy: radial-gradient(circle at 35% 30%, #ffe0dc 0 12%, #e8402f 48%, #a3170c 100%); }
+  html.msn body { font: 12px/1.35 "Segoe UI", Tahoma, Verdana, sans-serif;
+    background: radial-gradient(90% 55% at 12% 0%, rgba(255, 255, 255, .95), rgba(255, 255, 255, 0) 60%), radial-gradient(70% 40% at 100% 100%, rgba(170, 205, 245, .6), rgba(255, 255, 255, 0) 70%), linear-gradient(#bdd4f2 0%, #d9e7f9 30%, #eef4fc 100%); }
+  html.msn h1 { margin: -1rem -1rem .5rem; padding: 7px 12px; font-size: 13px; color: #fff; background: var(--msn-title); border-bottom: 1px solid #163f8a; box-shadow: inset 0 1px rgba(255, 255, 255, .45); text-shadow: 0 1px 1px rgba(0, 0, 0, .4); }
+  html.msn h1::before { content: "👥 "; }
+  html.msn #theme { display: none; } /* light/dark only applies to the default theme */
+  /* glossy Aero-style buttons, XP-style inputs */
+  html.msn button { color: #15315b; border: 1px solid #8aa5cc; border-radius: 3px; padding: 3px 10px; background: linear-gradient(#ffffff 0%, #eef4fc 48%, #dbe7f7 52%, #e7f0fb 100%); box-shadow: inset 0 1px rgba(255, 255, 255, .9); }
+  html.msn button:hover:not(:disabled) { border-color: #3c7fb1; background: linear-gradient(#f4fbff 0%, #e2f3fd 48%, #bde4fb 52%, #a7d9f5 100%); }
+  html.msn button:active:not(:disabled) { border-color: #2c628b; background: linear-gradient(#e5f4fc 0%, #c4e5f6 48%, #98d1ef 52%, #68b3db 100%); }
+  html.msn input, html.msn select { background: #fff; color: #000; border: 1px solid #7f9db9; border-radius: 2px; }
+  html.msn input:focus { outline: 1px solid #3c7fb1; }
+  html.msn ::-webkit-scrollbar { width: 15px; height: 15px; background: #f4f6fb; }
+  html.msn ::-webkit-scrollbar-thumb { background: linear-gradient(90deg, #d3e0fd, #bccff8 50%, #adc3f3); border: 1px solid #fff; border-radius: 3px; box-shadow: inset 0 0 0 1px #9cb4ea; }
+  /* top-right box: a glassy pill on the blue strip, with a green "online" dot */
+  html.msn #me { top: 4px; right: 10px; gap: .5rem; font-size: 11px; padding: 2px 4px 2px 7px; border: 1px solid #24539f; border-radius: 3px; background: linear-gradient(rgba(255, 255, 255, .97), rgba(222, 234, 250, .97)); }
+  html.msn #meName::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 4px; border-radius: 50%; background: var(--msn-on); vertical-align: -1px; }
+  html.msn #status, html.msn #leaders { font-size: 11px; }
+  html.msn #controls { padding: 3px 5px; gap: 4px; background: var(--msn-pane); border: 1px solid #b6c9e4; border-radius: 3px; }
+  /* chat column = the conversation window */
+  html.msn #chatcol { gap: 5px; padding: 0 6px 6px; background: linear-gradient(#f6f9fe, #e3ecf8); border: 1px solid #7f9db9; border-radius: 6px 6px 3px 3px; box-shadow: 0 2px 8px rgba(30, 70, 140, .25); }
+  html.msn #chatcol::before { content: "💬 Kime: herkes"; margin: 0 -6px; padding: 4px 9px; color: #1e395b; font-weight: bold; background: linear-gradient(#ffffff, #d6e4f7); border-bottom: 1px solid #a5bad7; border-radius: 5px 5px 0 0; }
+  html.msn #log { background: #fff; border: 1px solid #a5bad7; border-radius: 2px; padding: 6px 8px; font-size: 13px; }
+  html.msn #log > .msg { margin-top: 7px; padding-left: 14px; text-indent: -14px; } /* "<name> diyor ki:" line, then the message indented below */
+  html.msn #log > .msg.cont { margin-top: 1px; text-indent: 0; } /* same person again: no repeated header */
+  html.msn #log > .msg.cont > .time, html.msn #log > .msg.cont > .from { display: none; }
+  html.msn #log > .msg > .time { color: #8a8a8a; font-size: 11px; margin-right: .25rem; }
+  html.msn #log > .msg > .time::before { content: "("; } html.msn #log > .msg > .time::after { content: ")"; }
+  html.msn #log > .msg > .from[data-name] { font-size: 0; font-weight: normal; }
+  html.msn #log > .msg > .from[data-name]::before { content: attr(data-name) " diyor ki:\A"; white-space: pre-wrap; font-size: 12px; color: #6e6e6e; }
+  html.msn #log .sys, html.msn #log .sfx { font-size: 12px; margin: 5px 0; }
+  html.msn .gift { border-radius: 4px; }
+  /* compose area: light toolbar row on top, tall white box, Send / Image stacked on the right */
+  html.msn #f { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "tb tb" "in send" "in img"; gap: 4px; }
+  html.msn #f .row2 { grid-area: tb; gap: 2px; padding: 2px 4px; background: var(--msn-pane); border: 1px solid #b6c9e4; border-radius: 3px; }
+  html.msn #f .row2 button { border-color: transparent; background: none; box-shadow: none; padding: 2px 6px; font-size: 11px; }
+  html.msn #f .row2 button:hover { border-color: #8aa5cc; background: linear-gradient(#ffffff 0%, #eaf4fd 48%, #cfe6fa 52%, #dcedfb 100%); }
+  html.msn #coins { margin-left: auto; padding-right: 4px; font-size: 11px; }
+  html.msn #t { grid-area: in; min-width: 0; min-height: 54px; padding: 4px 6px; font-size: 13px; }
+  html.msn #f > button:not(#imgBtn) { grid-area: send; min-width: 72px; font-weight: bold; }
+  html.msn #imgBtn { grid-area: img; font-size: 11px; }
+  /* video: framed tiles, label pills with presence dots (green = online, glowing when speaking, red = hidden) */
+  html.msn #stage, html.msn .tile { border: 1px solid #7f9db9; border-radius: 4px; box-shadow: 0 1px 4px rgba(20, 60, 130, .3); }
+  html.msn .tile.speaking { outline: 2px solid var(--ok); outline-offset: -2px; box-shadow: 0 0 0 2px rgba(79, 198, 59, .35), 0 0 12px rgba(79, 198, 59, .6); }
+  html.msn .tile .label, html.msn #stage .label { color: #15315b; background: linear-gradient(rgba(255, 255, 255, .95), rgba(222, 234, 250, .95)); border: 1px solid #8aa5cc; border-radius: 3px; padding: 1px 6px 1px 5px; font-size: 11px; }
+  html.msn .tile .label::before, html.msn #stage .label::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 4px; border-radius: 50%; background: var(--msn-on); vertical-align: -1px; }
+  html.msn .tile.speaking .label::before { box-shadow: 0 0 5px 1px #6be052; }
+  html.msn .tile.modhidden .label::before { background: var(--msn-busy); }
+  /* popups: Messenger dialog windows with a blue title bar and a red close button */
+  html.msn #marketBox, html.msn #econBox { padding: 0 1rem 1rem; background: linear-gradient(#f7faff, #e6eef9); border: 1px solid #2f63b8; border-radius: 8px 8px 4px 4px; box-shadow: 0 8px 30px rgba(10, 40, 100, .45); }
+  html.msn #marketBox .mhead, html.msn #econBox .mhead { position: sticky; top: 0; z-index: 1; margin: 0 -1rem .8rem; padding: 5px 5px 5px 10px; color: #fff; background: var(--msn-title); border-radius: 7px 7px 0 0; text-shadow: 0 1px 1px rgba(0, 0, 0, .4); }
+  html.msn #marketBox .mhead h3, html.msn #econBox .mhead h3 { font-size: 13px; }
+  html.msn #mCoins { color: #ffe27a; font-size: 12px; }
+  html.msn #marketClose, html.msn #econClose, html.msn #cinemaClose { color: #fff; padding: 0 6px; border: 1px solid #fff; background: linear-gradient(#ec9a82, #d8502f 50%, #c13a1d); }
+  html.msn #marketClose:hover, html.msn #econClose:hover, html.msn #cinemaClose:hover { border-color: #fff; background: linear-gradient(#f5b29d, #e5603e 50%, #d04626); }
+  html.msn #marketBox h4 { font-size: 12px; color: #1e395b; padding-bottom: 3px; border-bottom: 1px solid #c5d5ec; }
+  html.msn .mcard { background: #fff; border: 1px solid #c5d5ec; border-radius: 4px; }
+  html.msn .mcard:hover { background: #f3f8ff; border-color: #7da2ce; }
+  html.msn #themePop { background: #f4f8fd; border: 1px solid #2f63b8; border-radius: 7px 7px 3px 3px; font-size: 12px; }
+  html.msn #themePop .thead { color: #fff; background: var(--msn-title); text-shadow: 0 1px 1px rgba(0, 0, 0, .4); border-bottom-color: #163f8a; }
+  /* kanban: like the contact list (group headers, presence dots: red to do, orange in progress, green done) */
+  html.msn #kboard { background: #fff; border: 1px solid #7f9db9; border-radius: 4px; box-shadow: 0 -4px 18px rgba(20, 60, 130, .3); }
+  html.msn .kcol h3 { font-size: 12px; color: #1e395b; padding: 3px 6px; background: linear-gradient(#f8fbff, #e2ecf9); border-bottom: 1px solid #c5d5ec; }
+  html.msn .kcol h3::before { content: "▾ "; }
+  html.msn .kcard { position: relative; padding-left: 22px; font-size: 12px; background: #fff; border: 1px solid #e3ebf6; border-radius: 3px; }
+  html.msn .kcard:hover { background: #e8f2fd; border-color: #b8d0ef; }
+  html.msn .kcard::before { content: ""; position: absolute; left: 7px; top: .55rem; width: 9px; height: 9px; border-radius: 50%; background: var(--msn-busy); }
+  html.msn .kcol:nth-child(2) .kcard::before { background: var(--msn-away); }
+  html.msn .kcol:nth-child(3) .kcard::before { background: var(--msn-on); }
+  html.msn .kmeta { font-size: 11px; }
+</style>
+<!-- ===== end MSN theme CSS ===== -->
 </head>
 <body>
 <h1>wstest chat</h1>
@@ -1541,5 +1636,47 @@
     try { checkUpdate(await (await fetch(location.pathname, { cache: "no-store" })).text()); } catch {}
   }, 30000);
 </script>
+<!-- ===== MSN theme + theme picker (kanban #57): JS. Choice per browser in localStorage "uiTheme" ("default" | "msn"). ===== -->
+<script>
+(() => {
+  const KEY = "uiTheme", root = document.documentElement, logEl = document.getElementById("log");
+  const THEMES = [["default", "Varsayılan"], ["msn", "MSN Messenger"]];
+  const setUiTheme = (t) => { root.classList.toggle("msn", t === "msn"); try { localStorage.setItem(KEY, t); } catch {} };
+  addEventListener("storage", (e) => { if (e.key === KEY) root.classList.toggle("msn", e.newValue === "msn"); }); // other tabs
+  const gear = Object.assign(document.createElement("button"), { type: "button", id: "themeGear", title: "Ayarlar: tema", textContent: "⚙️" });
+  document.getElementById("meCoins").after(gear);
+  const pop = Object.assign(document.createElement("div"), { id: "themePop", hidden: true });
+  pop.setAttribute("role", "dialog"); pop.setAttribute("aria-label", "Ayarlar");
+  pop.innerHTML = `<div class="thead">⚙️ Ayarlar</div><div class="tbody"><div class="tlabel">Tema</div>` +
+    THEMES.map(([id, label]) => `<label><input type="radio" name="uiTheme" value="${id}"> ${label}</label>`).join("") +
+    `<div class="tnote">Sadece bu tarayıcıda kaydedilir.</div></div>`;
+  document.body.append(pop);
+  pop.addEventListener("change", (e) => setUiTheme(e.target.value));
+  gear.onclick = (e) => {
+    e.stopPropagation();
+    pop.hidden = !pop.hidden;
+    if (pop.hidden) return;
+    pop.querySelector(`input[value="${root.classList.contains("msn") ? "msn" : "default"}"]`).checked = true;
+    const r = document.getElementById("me").getBoundingClientRect();
+    pop.style.top = r.bottom + 6 + "px";
+    pop.style.right = document.documentElement.clientWidth - r.right + "px";
+  };
+  document.addEventListener("click", (e) => { if (!pop.hidden && !pop.contains(e.target)) pop.hidden = true; });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") pop.hidden = true; });
+  // Chat lines for the MSN look: CSS turns data-name into "<name> diyor ki:", and folds the header
+  // when the same person writes again right after (class "cont"). Harmless in the default theme.
+  const tag = (d) => {
+    const f = d.nodeType === 1 && d.querySelector(":scope > .from");
+    if (!f) return;
+    f.dataset.name = f.textContent.replace(/:\s*$/, "");
+    d.classList.add("msg");
+    const p = d.previousElementSibling, pf = p?.classList.contains("msg") && p.querySelector(":scope > .from");
+    if (pf && pf.dataset.name === f.dataset.name) d.classList.add("cont");
+  };
+  logEl.querySelectorAll(":scope > div").forEach(tag);
+  new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach(tag))).observe(logEl, { childList: true });
+})();
+</script>
+<!-- ===== end MSN theme JS ===== -->
 </body>
 </html>

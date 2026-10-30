@@ -352,5 +352,17 @@
   "title": "Metin taşı: ekrana düşer, herkes vurdukça coin kazanır, canı bitince yok olur (/metin veya 5 dk'da bir)",
   "by": "emo",
   "status": "todo"
+ },
+ {
+  "id": 60,
+  "title": "🃏 Çok oyunculu Blackjack masası (coinle)",
+  "by": "hasan",
+  "status": "doing"
+ },
+ {
+  "id": 61,
+  "title": "💰 Jackpot: herkes pota coin koyar, rastgele biri kazanır",
+  "by": "hasan",
+  "status": "doing"
  }
 ]
