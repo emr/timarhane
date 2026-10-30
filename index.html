@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.27">
+<meta name="app-version" content="2026-10-30.28">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -18,6 +18,8 @@
   button:hover:not(:disabled) { border-color: var(--accent); }
   input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
   body { font: 15px/1.4 system-ui, sans-serif; margin: 0; padding: 1rem; box-sizing: border-box; height: 100vh; display: flex; flex-direction: column; }
+  #me { position: fixed; top: .6rem; right: 1rem; z-index: 5; display: flex; gap: .6rem; align-items: center; font-size: 14px; padding: .3rem .6rem; border: 1px solid var(--border); border-radius: 8px; background: var(--input); }
+  #meName { font-weight: bold; cursor: pointer; }
   #status { font-size: 13px; color: var(--muted); margin-bottom: .5rem; }
   #controls { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin-bottom: .75rem; }
   #notice { color: var(--warn); font-size: 13px; }
@@ -129,6 +131,7 @@
 </head>
 <body>
 <h1>wstest chat</h1>
+<div id="me"><span id="meName" title="Click to rename"></span><span id="meCoins"></span><span id="meAv"></span><span id="meDone" title="Your finished kanban cards"></span></div>
 <div id="trPanel" hidden><div class="bar"><b>📝 Transcript</b><button type="button" id="trDl">⬇️ İndir</button><button type="button" id="trClose">✖</button></div><div id="trLines"></div></div>
 <div id="viewer" hidden title="Click or press Esc to close"><img alt=""></div>
 <div id="status">connecting…</div>
@@ -566,6 +569,7 @@
   let coins = Number(localStorage.getItem("coins") ?? 1000);
   const paintCoins = () => {
     $("coins").textContent = `🪙 ${coins}`;
+    paintMe();
     if ($("mCoins")) $("mCoins").textContent = `🪙 ${coins}`;
     document.querySelectorAll(".mcard button[data-cost]").forEach((b) => { b.disabled = coins < Number(b.dataset.cost); });
   };
@@ -1218,7 +1222,21 @@
     name = n;
     localStorage.setItem("name", name);
     send({ type: "hello", name }); // the server announces it as "<new name> joined"
+    paintMe();
   }
+  // ---- top-right user box: name (in chat colour), coins, mic/cam state, finished kanban cards ----
+  function paintMe() {
+    try { // paintCoins calls this before the later consts (NAME_COLORS, cards) exist: skip until they do
+      $("meName").textContent = name; $("meCoins").textContent = `🪙 ${coins}`;
+      const a = localStream?.getAudioTracks()[0], v = localStream?.getVideoTracks()[0];
+      $("meAv").textContent = localStream ? `${a?.enabled ? "🎤" : "🔇"} ${v?.enabled ? "📷" : "🚫📷"}` : "";
+      $("meName").style.color = nameColor(name);
+      $("meDone").textContent = `✅ ${cards.filter((c) => c.by === name && c.status === "done").length}`;
+    } catch {}
+  }
+  $("meName").onclick = () => $("nameBtn").click();
+  setInterval(paintMe, 1000); // cheap: catches mic/cam toggles, kanban changes, other tabs
+  paintMe();
   $("nameBtn").onclick = () => setName(prompt("New name?", name) || "");
 
   // ---- reloads: rejoin the call afterwards, and reload by itself when the app is updated ----
