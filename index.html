@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.32">
+<meta name="app-version" content="2026-10-30.33">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -1304,7 +1304,7 @@
     e.preventDefault();
     const t = $("t"), rename = /^\/name\s+(.+)$/.exec(t.value.trim());
     if (rename) setName(rename[1]);
-    else if (t.value.trim() === "/motherlode") earn(MOTHERLODE, "motherlode");
+    else if (/^\/motherlo(de|ad)$/i.test(t.value.trim())) earn(MOTHERLODE, "motherlode");
     else if (t.value.trim()) {
       send({ type: "chat", text: t.value });
       if (!t.value.trim().startsWith("/") && !t.value.includes("\u2063")) earnForMessage();
