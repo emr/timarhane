@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.56">
+<meta name="app-version" content="2026-10-30.57">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -1820,6 +1820,7 @@
   }
 
   function renderChat(m, live = false) {
+    if (m.text === "\u2063kb") { if (live) pollPage(); return; } // board changed (kanban #77): refetch now, show nothing
     people.add(m.from);
     if (live && m.from === name) logPinned = true; // your own message always scrolls into view
     if (applyMod(m, live)) return;
@@ -2009,9 +2010,13 @@
     const k = /<script id="kanban" type="application\/json">([\s\S]*?)<\/script>/.exec(html);
     if (k) setKanban(k[1]); // the board changed: redraw it without a reload
   }
-  setInterval(async () => {
-    try { checkUpdate(await (await fetch(location.pathname, { cache: "no-store" })).text()); } catch {}
-  }, 30000);
+  // Kanban #77: the 30 s poll is the fallback (background tabs throttle it to ~1/min); the main session also sends the
+  // hidden chat marker "\u2063kb" right after changing the board, and a tab coming back into view checks at once.
+  async function pollPage() {
+    try { checkUpdate(await (await fetch(location.pathname, { cache: "no-store" })).text()); } catch (err) { console.warn("update check failed", err); }
+  }
+  setInterval(pollPage, 30000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) pollPage(); });
   // ===== Metin stone (kanban #59): "/metin" in chat (live only, 60 s global cooldown) or every 5 minutes by the
   // clock drops one stone for everyone. Position/HP are seeded from the timestamp, hits go over the "img" data channel.
   const METIN_HP = 300, METIN_HIT = 2, METIN_BONUS = 50, METIN_LIFE = 60000, METIN_CD = 60000, METIN_EVERY = 300000;
