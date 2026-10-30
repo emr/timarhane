@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.55">
+<meta name="app-version" content="2026-10-30.56">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -285,7 +285,7 @@
   /* ---- end Exchange CSS ---- */
 </style>
 <!-- ===== MSN theme + theme picker (kanban #57): CSS. The JS block is at the end of <body>. ===== -->
-<script>try { const t = localStorage.getItem("uiTheme"); if (t === "msn" || t === "msn-dark") document.documentElement.classList.add("msn"); if (t === "msn-dark") document.documentElement.classList.add("msn-dark"); } catch {} /* before first paint: no flash */</script>
+<script>try { const t = localStorage.getItem("uiTheme"); if (t === "msn" || t === "msn-dark") document.documentElement.classList.add("msn"); if (t === "msn-dark") document.documentElement.classList.add("msn-dark"); } catch {} /* before first paint: no flash */ /* update-check v2 */</script>
 <style id="msn-theme">
   /* ⚙️ next to the coins in the top-right box + its settings popup (both themes) */
   #themeGear { padding: 0 .1rem; border: 0; background: none; font-size: 15px; line-height: 1; transition: transform .2s; }
@@ -1977,20 +1977,29 @@
   function checkUpdate(html) {
     const v = /<meta name="app-version" content="([^"]+)"/.exec(html)?.[1];
     if (v && v !== appVersion) {
-      const js = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1];
-      const css = /<style>([\s\S]*?)<\/style>/.exec(html)?.[1];
-      if (js != null && js === document.querySelector("script:not([id]):not([src])").textContent) {
-        const st = document.querySelector("style");
-        if (css != null && st.textContent !== css) st.textContent = css;
+      // every executable inline script (no src, not a JSON data block), in document order
+      const isCode = (attrs) => !/\bsrc\s*=/.test(attrs) && !/type\s*=\s*["']?application\/json/i.test(attrs);
+      const newJs = [...html.matchAll(/<script(\s[^>]*)?>([\s\S]*?)<\/script>/g)].filter((m) => isCode(m[1] || "")).map((m) => m[2]);
+      const curJs = [...document.querySelectorAll("script:not([src])")].filter((e) => !/application\/json/i.test(e.type)).map((e) => e.textContent);
+      const newCss = [...html.replace(/<script[\s\S]*?<\/script>/g, "").matchAll(/<style(\s[^>]*)?>([\s\S]*?)<\/style>/g)].map((m) => ({ id: /\bid\s*=\s*["']?([^"'\s>]+)/.exec(m[1] || "")?.[1], css: m[2] }));
+      if (newJs.length && newJs.length === curJs.length && newJs.every((t, i) => t === curJs[i])) {
+        // style-only change: swap each differing <style> (by id, or by order for those without one)
+        const noId = [...document.querySelectorAll("style:not([id])")];
+        let n = 0;
+        for (const { id, css } of newCss) {
+          const st = id ? document.getElementById(id) : noId[n++];
+          if (st && st.tagName === "STYLE" && st.textContent !== css) st.textContent = css;
+        }
         appVersion = v;
         $("updBanner")?.remove();
       } else if (!$("updBanner")) {
         const b = document.createElement("div");
         b.id = "updBanner";
-        b.style.cssText = "position:fixed;bottom:12px;right:12px;z-index:9999;background:#222;color:#fff;padding:6px 10px;border-radius:8px;font-size:13px;box-shadow:0 2px 8px #0006;opacity:.92";
+        b.style.cssText = "position:fixed;bottom:12px;right:12px;z-index:99999;background:#1e2a3a;color:#fff;border:2px solid #fff;padding:9px 12px;border-radius:10px;font:600 15px/1.3 system-ui,sans-serif;box-shadow:0 4px 16px #000a;display:flex;align-items:center;gap:8px";
         b.textContent = "🔄 New version ready — ";
         const btn = document.createElement("button");
         btn.textContent = "Reload";
+        btn.style.cssText = "all:unset;cursor:pointer;background:#2e9d4f;color:#fff;font:700 14px/1 system-ui,sans-serif;padding:7px 14px;border-radius:6px";
         btn.onclick = reloadPage;
         b.append(btn);
         document.body.append(b);
