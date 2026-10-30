@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.57">
+<meta name="app-version" content="2026-10-30.58">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -182,6 +182,10 @@
   @keyframes metinCrumble { 30% { transform: scale(1.1); } 100% { transform: scale(.2) translateY(60px); opacity: 0; filter: grayscale(1); } }
   @keyframes metinFloat { to { transform: translateY(-50px); opacity: 0; } }
   @keyframes metinSpark { to { transform: translate(var(--dx), var(--dy)); opacity: 0; } }
+  /* Metin stone types + drops (kanban #76) */
+  .metinToast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); z-index: 902; background: #222d; color: #fff; padding: .5rem 1rem; border-radius: 10px; border: 1px solid #ffd27a; font: bold 15px sans-serif; pointer-events: none; animation: metinFloat 4s ease-in forwards; animation-delay: 2.5s; }
+  .from.glow { text-shadow: 0 0 6px #ffd54f, 0 0 12px #ff9800; font-weight: bold; }
+  .mcard.stoneItem { border-color: #ffb74d; } .mcard.stoneItem::before { content: "🪨 Stone drop"; font-size: 10px; color: #ffb74d; }
   /* ===== end Metin stone (kanban #59) ===== */
   /* ---- Blackjack (kanban #60): CSS ---- */
   #bjPanel { position: fixed; inset: 0; z-index: 41; background: var(--overlay); display: flex; align-items: center; justify-content: center; }
@@ -1104,8 +1108,9 @@
     $("invBadge").textContent = n || ""; $("meInv").textContent = `🎒 ${n}`;
     if ($("invPanel").hidden) return;
     const cards = Object.keys(INV).filter((k) => v[k] > 0).map((k) => {
-      const c = mcard(INV[k].emoji, INV[k].name, 0, () => { if (invGet()[k] > 0 && INV[k].use()) invAdd(k, -1); }, "Use");
+      const c = mcard(INV[k].emoji, INV[k].name, 0, () => { if (invGet()[k] > 0 && INV[k].use()) invAdd(k, -1); }, INV[k].btn || "Use");
       c.querySelector(".price").textContent = `× ${v[k]}`; delete c.querySelector("button").dataset.cost;
+      if (k.startsWith("stone:")) c.classList.add("stoneItem");
       return c;
     });
     $("invList").replaceChildren(...(cards.length ? cards : [document.createTextNode("Empty. Buy things in the 🛒 Market.")]));
@@ -1149,7 +1154,7 @@
     shield: { emoji: "🛡️", name: "Shield (no bombs/nudges for 5 min)", coins: 1000 },
     box: { emoji: "🎁", name: "Mystery box (0-3x)", coins: 300 },
   };
-  const RAINBOW_RE = /\u2063rainbow$/, RAINBOW_MS = 600000, rainbowUntil = new Map();
+  const RAINBOW_RE = /\u2063rainbow$/, RAINBOW_MS = 600000, rainbowUntil = new Map(), GLOW_RE = /\u2063glow$/, glowUntil = new Map();
   const PIN_RE = /\u2063pin$/, PIN_MS = 60000, SHIELD_MS = 300000;
   const shielded = () => Date.now() < Number(localStorage.getItem("shieldUntil") || 0);
   const pinBar = document.createElement("div"); pinBar.id = "pinBar"; pinBar.hidden = true; log.before(pinBar);
@@ -1851,6 +1856,7 @@
     if (bb && BOMBS[bb[1]]) return renderBomb(m, BOMBS[bb[1]], bb[1], bb[2], live);
     if (NUDGE_RE.test(m.text)) return renderNudge(m, live);
     if (RAINBOW_RE.test(m.text)) { rainbowUntil.set(m.from, m.at + RAINBOW_MS); return add([timeEl(m.at), document.createTextNode(m.text.replace(RAINBOW_RE, ""))], "sfx"); }
+    if (GLOW_RE.test(m.text)) { glowUntil.set(m.from, m.at + RAINBOW_MS); return add([timeEl(m.at), document.createTextNode(m.text.replace(GLOW_RE, ""))], "sfx"); }
     const pinned = PIN_RE.test(m.text);
     if (pinned) m = { ...m, text: m.text.replace(PIN_RE, "") };
     if (GAME_RE.test(m.text)) return add([timeEl(m.at), document.createTextNode(m.text.replace(GAME_RE, ""))], "sfx");
@@ -1863,6 +1869,7 @@
     b.className = "from";
     b.style.color = nameColor(m.from);
     if (m.at < (rainbowUntil.get(m.from) || 0)) b.classList.add("rainbow");
+    if (m.at < (glowUntil.get(m.from) || 0)) b.classList.add("glow");
     b.textContent = m.from + ": ";
     const yt = YT_RE.exec(m.text), parts = [time, b, document.createTextNode(m.text)];
     if (yt) {
@@ -2029,35 +2036,67 @@
   const METIN_HP = 300, METIN_HIT = 2, METIN_BONUS = 50, METIN_LIFE = 60000, METIN_CD = 60000, METIN_EVERY = 300000;
   let metin = null, metinLastCmd = 0, metinSlot = Math.floor(Date.now() / METIN_EVERY);
   function metinRng(seed) { let s = seed % 2147483647 || 1; return () => (s = s * 16807 % 2147483647) / 2147483647; }
+  // --- stone types + per-player drops (kanban #76). Type comes from the spawn seed (same on every page); when it breaks,
+  // each page that hit it rolls its own drop from hash(stone id + my name); a bigger damage share boosts the rare (R) entries.
+  // Drop entry: [weight, rare, kind, value] with kind inv (inventory key) / coins / wst.
+  const METIN_TYPES = {
+    stone: { w: 30, emoji: "🪨", name: "Metin stone", hp: 1, glow: "#000a", drops: [[50, 0, "coins", 60], [25, 0, "inv", "bomb:smoke"], [20, 0, "inv", "item:box"], [5, 1, "inv", "stone:glow"]] },
+    fire: { w: 20, emoji: "🔥", name: "Stone of Fire", hp: 1, glow: "#ff5722", drops: [[40, 0, "inv", "stone:fire"], [25, 0, "coins", 80], [20, 0, "inv", "bomb:flash"], [8, 1, "inv", "item:rainbow"], [7, 1, "inv", "stone:glow"]] },
+    ice: { w: 20, emoji: "❄️", name: "Stone of Ice", hp: 1.2, glow: "#4fc3f7", drops: [[40, 0, "inv", "stone:ice"], [25, 0, "coins", 80], [20, 0, "inv", "bomb:smoke"], [10, 1, "inv", "item:shield"], [5, 1, "inv", "stone:glow"]] },
+    shadow: { w: 15, emoji: "🌑", name: "Stone of Shadow", hp: 1.3, glow: "#9c27b0", drops: [[40, 0, "inv", "stone:shadow"], [25, 0, "inv", "bomb:fart"], [20, 0, "inv", "item:box"], [10, 1, "wst", 5], [5, 1, "inv", "stone:glow"]] },
+    gold: { w: 10, emoji: "💰", name: "Stone of Gold", hp: 1, glow: "#ffd700", hit: 4, bonus: 150, drops: [[50, 0, "coins", 300], [30, 0, "inv", "stone:gold"], [12, 0, "inv", "item:box"], [8, 1, "wst", 10]] },
+    ancient: { w: 5, emoji: "🗿", name: "Ancient Stone", hp: 2.5, glow: "#00e676", bonus: 200, drops: [[20, 0, "coins", 500], [20, 0, "inv", "item:shield"], [15, 0, "inv", "item:rainbow"], [25, 1, "inv", "stone:relic"], [20, 1, "wst", 20], [20, 1, "inv", "stone:glow"]] },
+  };
+  const STONE_ITEMS = { fire: ["🔥", "Fire shard", 150], ice: ["🧊", "Ice crystal", 150], shadow: ["🌑", "Shadow essence", 200], gold: ["🥇", "Gold nugget", 400], relic: ["🏺", "Ancient relic", 1500] };
+  for (const [k, [emoji, nm, price]] of Object.entries(STONE_ITEMS)) INV[`stone:${k}`] = { emoji, name: `${nm} (sell: ${price} 🪙)`, btn: "Sell", use: () => (earn(price, `sold ${emoji} ${nm}`), true) };
+  INV["stone:glow"] = { emoji: "✨", name: "Name glow (10 min)", use: () => (send({ type: "chat", text: `✨ ${name} got a glowing name (10 min)\u2063glow` }), true) };
+  paintInv();
+  const metinHash = (str) => { let h = 2166136261; for (const ch of str) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0; return h; };
+  function metinPick(list, x, wt = (e) => e.w) { let t = list.reduce((a, e) => a + wt(e), 0) * x; for (const e of list) if ((t -= wt(e)) < 0) return e; return list[list.length - 1]; }
+  function metinLoot(st) {
+    const mine = st.dmg[name] || 0;
+    if (!mine) return;
+    const r = metinRng(metinHash(st.id + ":" + name)), boost = 1 + 3 * Math.min(1, mine / st.max);
+    r(); const [, , kind, val] = metinPick(st.type.drops, r(), (e) => e[0] * (e[1] ? boost : 1));
+    let label;
+    if (kind === "inv") { const it = INV[val]; if (!it) return; invAdd(val, 1); label = `${it.emoji} ${it.name}`; }
+    else if (kind === "coins") { coins = Number(localStorage.getItem("coins") ?? coins) + val; localStorage.setItem("coins", coins); paintCoins(); label = `${val} 🪙`; }
+    else { localStorage.setItem("exWst", Number(localStorage.getItem("exWst") ?? 100) + val); try { exReadWst(); exPaintBal(); } catch {} label = `${val} 💠 WST`; }
+    add([document.createTextNode(`${st.type.emoji} ${st.type.name} drop → You got: ${label}`)], "sys");
+    const t = document.createElement("div"); t.className = "metinToast"; t.textContent = `🎁 You got: ${label}`;
+    document.body.append(t); setTimeout(() => t.remove(), 6600);
+  }
   function metinSpawn(seed) {
     if (metin) return;
     const r = metinRng(seed), el = document.createElement("div"), id = String(seed);
     el.id = "metin";
-    el.innerHTML = '<div class="rock">🪨</div><div class="mname">Metin stone</div><div class="hp"><i style="width:100%"></i></div>';
     el.style.left = (10 + r() * 80) + "vw"; el.style.top = (15 + r() * 60) + "vh";
-    const max = METIN_HP + Math.floor(r() * 5) * 20;
-    metin = { id, hp: max, max, el, timer: setTimeout(() => metinEnd(id, "fade"), METIN_LIFE) };
+    const base = METIN_HP + Math.floor(r() * 5) * 20, type = metinPick(Object.values(METIN_TYPES), metinRng(metinHash("type:" + seed))()), max = Math.round(base * type.hp);
+    el.innerHTML = `<div class="rock" style="filter: drop-shadow(0 0 14px ${type.glow}) drop-shadow(0 4px 6px #000a)">${type.emoji}</div><div class="mname">${type.name}</div><div class="hp"><i style="width:100%"></i></div>`;
+    metin = { id, hp: max, max, el, type, dmg: {}, timer: setTimeout(() => metinEnd(id, "fade"), METIN_LIFE) };
     el.onclick = (e) => metinClick(e);
     document.body.append(el);
-    add([document.createTextNode("🪨 A Metin stone dropped! Click it, hit it, earn coins.")], "sys");
+    add([document.createTextNode(`${type.emoji} A ${type.name} dropped! Click it, hit it, earn coins and a drop.`)], "sys");
   }
   function metinEnd(id, cls) {
     if (!metin || metin.id !== id) return;
     const el = metin.el; clearTimeout(metin.timer); metin = null;
     el.classList.add(cls); setTimeout(() => el.remove(), 900);
   }
-  function metinApply(id, dmg) { // returns true if this hit broke it
+  function metinApply(id, dmg, who) { // returns true if this hit broke it
     if (!metin || metin.id !== id || !(dmg > 0 && dmg < 50)) return false;
+    if (who) metin.dmg[who] = (metin.dmg[who] || 0) + dmg;
     metin.hp = Math.max(0, metin.hp - dmg);
     metin.el.querySelector(".hp i").style.width = (100 * metin.hp / metin.max) + "%";
     metin.el.classList.remove("hit"); void metin.el.offsetWidth; metin.el.classList.add("hit");
     if (metin.hp > 0) return false;
-    metinEnd(id, "gone");
+    const st = metin; metinEnd(id, "gone");
+    metinLoot(st);
     return true;
   }
   function metinClick(e) {
     if (!metin) return;
-    const id = metin.id, dmg = 5 + Math.floor(Math.random() * 8);
+    const id = metin.id, type = metin.type, dmg = 5 + Math.floor(Math.random() * 8);
     const d = document.createElement("div"); d.className = "metinDmg"; d.textContent = "-" + dmg;
     d.style.left = e.clientX + "px"; d.style.top = (e.clientY - 20) + "px"; document.body.append(d); setTimeout(() => d.remove(), 900);
     for (let i = 0; i < 5; i++) {
@@ -2069,10 +2108,11 @@
     if (!sfxMuted) try { tone("square", 220, 90, 0, 0.09, 0.12); tone("triangle", 900, 400, 0, 0.05, 0.08); } catch {}
     const msg = JSON.stringify({ t: "metin", id, dmg });
     for (const p of peers.values()) if (p.dc?.readyState === "open") try { p.dc.send(msg); } catch {}
-    coins = Number(localStorage.getItem("coins") ?? coins) + METIN_HIT; localStorage.setItem("coins", coins); paintCoins(); // quiet earn: no chat line per hit
-    if (metinApply(id, dmg)) {
-      earn(METIN_BONUS, "Metin stone last hit");
-      send({ type: "chat", text: `🪨 Metin stone broken! Last hit: ${name} (+${METIN_BONUS} 🪙)⁣game` });
+    coins = Number(localStorage.getItem("coins") ?? coins) + (type.hit || METIN_HIT); localStorage.setItem("coins", coins); paintCoins(); // quiet earn: no chat line per hit
+    if (metinApply(id, dmg, name)) {
+      const bonus = type.bonus || METIN_BONUS;
+      earn(bonus, `${type.name} last hit`);
+      send({ type: "chat", text: `${type.emoji} ${type.name} broken! Last hit: ${name} (+${bonus} 🪙)⁣game` });
     }
   }
   const metinWire = wireImages;
@@ -2080,7 +2120,7 @@
     metinWire(peer, dc);
     dc.addEventListener("message", (e) => {
       if (typeof e.data !== "string" || mod.kick.has(peer.name)) return;
-      try { const m = JSON.parse(e.data); if (m.t === "metin") metinApply(String(m.id), Number(m.dmg)); } catch {}
+      try { const m = JSON.parse(e.data); if (m.t === "metin") metinApply(String(m.id), Number(m.dmg), peer.name); } catch {}
     });
   };
   const metinRender = renderChat;
