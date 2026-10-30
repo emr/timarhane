@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.33">
+<meta name="app-version" content="2026-10-30.34">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -114,6 +114,10 @@
   .chatimg { display: block; max-width: min(100%, 240px); max-height: 180px; margin: .25rem 0; border-radius: 6px; cursor: zoom-in; }
   #viewer { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .85); cursor: zoom-out; }
   #viewer[hidden] { display: none; }
+  #cinema { position: fixed; inset: 4vh 4vw; z-index: 19; display: flex; flex-direction: column; background: #000; border-radius: 8px; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .6); }
+  #cinema[hidden] { display: none; }
+  #cinema .bar { display: flex; justify-content: space-between; align-items: center; color: #fff; padding: .3rem .6rem; }
+  #ytbox, #ytbox iframe { flex: 1; width: 100%; height: 100%; border: 0; }
   #trPanel { position: fixed; right: 12px; bottom: 12px; z-index: 15; width: min(420px, 92vw); max-height: 60vh; display: flex; flex-direction: column; background: #fff; color: #111; border: 1px solid #888; border-radius: 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, .3); }
   #trPanel[hidden] { display: none; }
   #trPanel .bar { display: flex; gap: 6px; align-items: center; padding: 6px; border-bottom: 1px solid #ccc; }
@@ -153,6 +157,7 @@
 <h1>wstest chat</h1>
 <div id="me"><span id="meName" title="Click to rename"></span><span id="meCoins"></span><span id="meAv"></span><span id="meDone" title="Your finished kanban cards"></span></div>
 <div id="trPanel" hidden><div class="bar"><b>📝 Transcript</b><button type="button" id="trDl">⬇️ İndir</button><button type="button" id="trClose">✖</button></div><div id="trStatus">⏸ durdu</div><div id="trLines"></div><div id="trInterim"></div></div>
+<div id="cinema" hidden><div class="bar"><b>🎬 Sinema</b><button type="button" id="cinemaClose">✖</button></div><div id="ytbox"></div></div>
 <div id="viewer" hidden title="Click or press Esc to close"><img alt=""></div>
 <div id="status">connecting…</div>
 <div id="leaders"></div>
@@ -1066,8 +1071,79 @@
     dc.onmessage = (e) => {
       if (mod.kick.has(peer.name)) return;
       if (typeof e.data !== "string") return showImage(peer.name, new Blob([e.data], { type: "image/jpeg" }));
-      try { const m = JSON.parse(e.data); if (m.t === "tr") addTranscript(peer.name, String(m.text).slice(0, 2000), Date.now()); } catch {}
+      try { const m = JSON.parse(e.data); if (m.t === "tr") addTranscript(peer.name, String(m.text).slice(0, 2000), Date.now()); if (m.t === "yt") ytRecv(dc, m); } catch {}
     };
+    const ask = () => dc.send(JSON.stringify({ t: "yt", a: "sync?" })); // newcomer: is anyone watching something?
+    if (dc.readyState === "open") ask(); else dc.addEventListener("open", ask);
+  }
+  // ---- cinema: a YouTube link in chat opens a shared player; play/pause/seek go to everyone over
+  // the call data channels. Closing is local. ----
+  const YT_RE = /(?:youtube\.com\/(?:watch\?(?:\S*?&)?v=|shorts\/)|youtu\.be\/)([\w-]{11})/;
+  let ytPlayer = null, ytId = null, ytMute = 0, ytApi = null, ytLast = null;
+  const loadYT = () => ytApi ||= new Promise((r) => {
+    if (window.YT?.Player) return r();
+    const prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => { prev?.(); r(); };
+    document.head.append(Object.assign(document.createElement("script"), { src: "https://www.youtube.com/iframe_api" }));
+  });
+  const ytNow = () => { try { return ytPlayer.getCurrentTime() || 0; } catch { return 0; } };
+  const ytPlaying = () => { try { return ytPlayer.getPlayerState() === 1; } catch { return false; } };
+  function ytSend(o) {
+    const msg = JSON.stringify({ t: "yt", id: ytId, at: Date.now(), ...o });
+    for (const p of peers.values()) if (p.dc?.readyState === "open") try { p.dc.send(msg); } catch {}
+  }
+  async function openCinema(id, time = 0, playing = true) {
+    $("cinema").hidden = false;
+    ytMute = Date.now() + 1500;
+    if (ytId === id && ytPlayer) return ytApply(playing ? "play" : "pause", time);
+    ytId = id;
+    await loadYT();
+    if (ytId !== id) return;
+    ytMute = Date.now() + 1500;
+    if (ytPlayer) return ytPlayer.loadVideoById?.({ videoId: id, startSeconds: time }); // (ignored if the old player isn't ready yet)
+    const box = document.createElement("div");
+    $("ytbox").replaceChildren(box);
+    ytPlayer = new YT.Player(box, {
+      videoId: id, width: "100%", height: "100%",
+      playerVars: { start: Math.floor(time), autoplay: playing ? 1 : 0, playsinline: 1 },
+      events: { onStateChange: (e) => ytState(e.data) },
+    });
+  }
+  function closeCinema() {
+    try { ytPlayer?.destroy(); } catch {}
+    ytPlayer = ytId = ytLast = null;
+    $("ytbox").replaceChildren();
+    $("cinema").hidden = true;
+  }
+  $("cinemaClose").onclick = closeCinema;
+  function ytApply(a, time) {
+    if (!ytPlayer?.seekTo) return;
+    ytMute = Date.now() + 500;
+    if (Math.abs(ytNow() - time) > 1 || a === "seek") ytPlayer.seekTo(time, true);
+    if (a === "play") ytPlayer.playVideo();
+    if (a === "pause") ytPlayer.pauseVideo();
+    ytLast = null;
+  }
+  function ytState(s) {
+    if (Date.now() < ytMute) return;
+    if (s === 1) ytSend({ a: "play", time: ytNow() });
+    if (s === 2) ytSend({ a: "pause", time: ytNow() });
+  }
+  setInterval(() => { // the API has no seek event: notice jumps in the playback position
+    if (!ytPlayer?.getCurrentTime) return;
+    const t = ytNow(), now = Date.now(), playing = ytPlaying();
+    if (ytLast && now > ytMute && Math.abs(t - (ytLast.t + (ytLast.playing ? (now - ytLast.at) / 1000 : 0))) > 2) ytSend({ a: "seek", time: t });
+    ytLast = { t, at: now, playing };
+  }, 1000);
+  function ytRecv(dc, m) {
+    const late = (m) => Number(m.time) + (m.a === "pause" ? 0 : Math.min(5, Math.max(0, (Date.now() - m.at) / 1000)));
+    if (m.a === "sync?") {
+      if (ytPlayer && ytId) dc.send(JSON.stringify({ t: "yt", a: "state", id: ytId, time: ytNow(), playing: ytPlaying(), at: Date.now() }));
+    } else if (m.a === "state") {
+      if (typeof m.id === "string" && /^[\w-]{11}$/.test(m.id)) openCinema(m.id, late({ ...m, a: m.playing ? "play" : "pause" }), !!m.playing);
+    } else if (["play", "pause", "seek"].includes(m.a) && ytPlayer && (!m.id || m.id === ytId)) {
+      ytApply(m.a, late(m));
+    }
   }
   function showImage(from, blob) {
     const img = document.createElement("img");
@@ -1287,7 +1363,16 @@
     b.className = "from";
     b.style.color = nameColor(m.from);
     b.textContent = m.from + ": ";
-    add([time, b, document.createTextNode(m.text)]);
+    const yt = YT_RE.exec(m.text), parts = [time, b, document.createTextNode(m.text)];
+    if (yt) {
+      const w = document.createElement("button");
+      w.type = "button";
+      w.textContent = "🎬 İzle";
+      w.onclick = () => { openCinema(yt[1], 0, false); ytSend({ a: "sync?" }); };
+      parts.push(" ", w);
+      if (live) openCinema(yt[1]);
+    }
+    add(parts);
   }
 
   // Saved history is written into this page by history-recorder.mjs.
