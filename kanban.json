@@ -271,15 +271,15 @@
  },
  {
   "id": 46,
-  "title": "HATA: Transcript boş kalıyor",
+  "title": "Transcript düzeltmesi: anlık yazı + hata durumu (gerçek test bekleniyor)",
   "by": "emo",
-  "status": "doing"
+  "status": "done"
  },
  {
   "id": 47,
   "title": "Bağlantı kalitesi daha analog: sinyal çubukları",
   "by": "emo",
-  "status": "todo"
+  "status": "doing"
  },
  {
   "id": 48,
@@ -296,6 +296,12 @@
  {
   "id": 50,
   "title": "Video karelerindeki butonlar sadece üzerine gelince görünsün",
+  "by": "emo",
+  "status": "doing"
+ },
+ {
+  "id": 51,
+  "title": "MSN titreşimi: ekranı titret (nudge)",
   "by": "emo",
   "status": "todo"
  }
