@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.41">
+<meta name="app-version" content="2026-10-30.42">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -175,7 +175,7 @@
   /* ===== end Metin stone (kanban #59) ===== */
 </style>
 <!-- ===== MSN theme + theme picker (kanban #57): CSS. The JS block is at the end of <body>. ===== -->
-<script>try { if (localStorage.getItem("uiTheme") === "msn") document.documentElement.classList.add("msn"); } catch {} /* before first paint: no flash */</script>
+<script>try { const t = localStorage.getItem("uiTheme"); if (t === "msn" || t === "msn-dark") document.documentElement.classList.add("msn"); if (t === "msn-dark") document.documentElement.classList.add("msn-dark"); } catch {} /* before first paint: no flash */</script>
 <style id="msn-theme">
   /* ⚙️ next to the coins in the top-right box + its settings popup (both themes) */
   #themeGear { padding: 0 .1rem; border: 0; background: none; font-size: 15px; line-height: 1; transition: transform .2s; }
@@ -267,6 +267,46 @@
   html.msn .kcol:nth-child(2) .kcard::before { background: var(--msn-away); }
   html.msn .kcol:nth-child(3) .kcard::before { background: var(--msn-on); }
   html.msn .kmeta { font-size: 11px; }
+
+  /* ---- MSN dark (html.msn.msn-dark, kanban #62): same Messenger chrome in navy/charcoal with light text and softer gloss ---- */
+  :root.msn.msn-dark { --bg: #121a2a; --fg: #e3ebf7; --muted: #9aabc4; --border: #34496b; --input: #0e1522; --btn: #1d2a42; --stagebg: #000000;
+    --blue: #6aa8ff; --green: #6fd35f; --pink: #f07ac0; --gold: #f2c04e; --orange: #f39a4a; --purple: #b48cff; --teal: #4fd0d9; --red: #ff6b60;
+    --accent: #5b9df0; --ok: #5fd04a; --warn: #f39a4a; --overlay: rgba(0, 0, 0, .55); color-scheme: dark;
+    --msn-title: linear-gradient(#2f5ea8 0%, #234b8d 46%, #183a74 54%, #1f4583 100%);
+    --msn-pane: linear-gradient(#1f2b42, #172236); }
+  html.msn.msn-dark body { background: radial-gradient(90% 55% at 12% 0%, rgba(70, 110, 180, .25), rgba(0, 0, 0, 0) 60%), radial-gradient(70% 40% at 100% 100%, rgba(40, 80, 150, .3), rgba(0, 0, 0, 0) 70%), linear-gradient(#0b1220 0%, #111a2b 40%, #141d2e 100%); }
+  html.msn.msn-dark h1 { border-bottom-color: #0a1a38; box-shadow: inset 0 1px rgba(255, 255, 255, .18); }
+  html.msn.msn-dark button { color: #dce7f7; border-color: #3d5680; background: linear-gradient(#2c3c5a 0%, #23324d 48%, #1b2840 52%, #1f2d47 100%); box-shadow: inset 0 1px rgba(255, 255, 255, .12); }
+  html.msn.msn-dark button:hover:not(:disabled) { border-color: #5b9df0; background: linear-gradient(#34507c 0%, #2b4672 48%, #223a63 52%, #284470 100%); }
+  html.msn.msn-dark button:active:not(:disabled) { border-color: #7fb3f5; background: linear-gradient(#1d3358 0%, #1a2e50 48%, #16284a 52%, #1c3256 100%); }
+  html.msn.msn-dark input, html.msn.msn-dark select { background: #0e1522; color: #e3ebf7; border-color: #3d5680; }
+  html.msn.msn-dark input:focus { outline-color: #5b9df0; }
+  html.msn.msn-dark ::-webkit-scrollbar { background: #0f1724; }
+  html.msn.msn-dark ::-webkit-scrollbar-thumb { background: linear-gradient(90deg, #2d4268, #284069 50%, #233a60); border-color: #0f1724; box-shadow: inset 0 0 0 1px #3d5680; }
+  html.msn.msn-dark #me { border-color: #0a1a38; background: linear-gradient(rgba(36, 50, 76, .97), rgba(24, 35, 56, .97)); }
+  html.msn.msn-dark #controls { border-color: #2d4063; }
+  html.msn.msn-dark #chatcol { background: linear-gradient(#18233a, #121b2c); border-color: #34496b; box-shadow: 0 2px 10px rgba(0, 0, 0, .5); }
+  html.msn.msn-dark #chatcol::before { color: #cfe0f8; background: linear-gradient(#26375a, #1a2944); border-bottom-color: #34496b; }
+  html.msn.msn-dark #log { background: #0e1522; border-color: #2d4063; color: #e3ebf7; }
+  html.msn.msn-dark #log > .msg > .time { color: #7f90aa; }
+  html.msn.msn-dark #log > .msg > .from[data-name]::before { color: #9aabc4; }
+  html.msn.msn-dark #f .row2 { border-color: #2d4063; }
+  html.msn.msn-dark #f .row2 button { background: none; border-color: transparent; box-shadow: none; }
+  html.msn.msn-dark #f .row2 button:hover { border-color: #3d5680; background: linear-gradient(#2c3c5a 0%, #26375a 48%, #1e2f4e 52%, #223454 100%); }
+  html.msn.msn-dark #stage, html.msn.msn-dark .tile { border-color: #34496b; box-shadow: 0 1px 6px rgba(0, 0, 0, .55); }
+  html.msn.msn-dark .tile .label, html.msn.msn-dark #stage .label { color: #dce7f7; background: linear-gradient(rgba(36, 50, 76, .92), rgba(22, 32, 52, .92)); border-color: #3d5680; }
+  html.msn.msn-dark #marketBox, html.msn.msn-dark #econBox { background: linear-gradient(#17223a, #111a2b); border-color: #2f5ea8; box-shadow: 0 8px 30px rgba(0, 0, 0, .65); }
+  html.msn.msn-dark #marketBox h4 { color: #cfe0f8; border-bottom-color: #2d4063; }
+  html.msn.msn-dark .mcard { background: #1a2539; border-color: #2d4063; }
+  html.msn.msn-dark .mcard:hover { background: #22324d; border-color: #4a6fa3; }
+  html.msn.msn-dark #marketClose, html.msn.msn-dark #econClose, html.msn.msn-dark #cinemaClose { border-color: #e9b2a4; background: linear-gradient(#c97a64, #b2442a 50%, #96321a); }
+  html.msn.msn-dark #themePop { background: #151f32; border-color: #2f5ea8; }
+  html.msn.msn-dark #themePop .thead { border-bottom-color: #0a1a38; }
+  html.msn.msn-dark #kboard { background: #111a2b; border-color: #34496b; box-shadow: 0 -4px 18px rgba(0, 0, 0, .55); }
+  html.msn.msn-dark .kcol h3 { color: #cfe0f8; background: linear-gradient(#22314d, #1a2740); border-bottom-color: #2d4063; }
+  html.msn.msn-dark .kcard { background: #172236; border-color: #263754; }
+  html.msn.msn-dark .kcard:hover { background: #1f3050; border-color: #3d5c8c; }
+  html.msn.msn-dark #metin .mname { color: #ffd27a; text-shadow: 0 1px 3px #000, 0 0 6px #000; }
 </style>
 <!-- ===== end MSN theme CSS ===== -->
 </head>
@@ -1732,9 +1772,10 @@
 <script>
 (() => {
   const KEY = "uiTheme", root = document.documentElement, logEl = document.getElementById("log");
-  const THEMES = [["default", "Varsayılan"], ["msn", "MSN Messenger"]];
-  const setUiTheme = (t) => { root.classList.toggle("msn", t === "msn"); try { localStorage.setItem(KEY, t); } catch {} };
-  addEventListener("storage", (e) => { if (e.key === KEY) root.classList.toggle("msn", e.newValue === "msn"); }); // other tabs
+  const THEMES = [["default", "Varsayılan"], ["msn", "MSN Messenger"], ["msn-dark", "MSN Messenger (Koyu)"]];
+  const applyUi = (t) => { root.classList.toggle("msn", t === "msn" || t === "msn-dark"); root.classList.toggle("msn-dark", t === "msn-dark"); };
+  const setUiTheme = (t) => { applyUi(t); try { localStorage.setItem(KEY, t); } catch {} };
+  addEventListener("storage", (e) => { if (e.key === KEY) applyUi(e.newValue); }); // other tabs
   const gear = Object.assign(document.createElement("button"), { type: "button", id: "themeGear", title: "Ayarlar: tema", textContent: "⚙️" });
   document.getElementById("meCoins").after(gear);
   const pop = Object.assign(document.createElement("div"), { id: "themePop", hidden: true });
@@ -1748,7 +1789,7 @@
     e.stopPropagation();
     pop.hidden = !pop.hidden;
     if (pop.hidden) return;
-    pop.querySelector(`input[value="${root.classList.contains("msn") ? "msn" : "default"}"]`).checked = true;
+    pop.querySelector(`input[value="${root.classList.contains("msn-dark") ? "msn-dark" : root.classList.contains("msn") ? "msn" : "default"}"]`).checked = true;
     const r = document.getElementById("me").getBoundingClientRect();
     pop.style.top = r.bottom + 6 + "px";
     pop.style.right = document.documentElement.clientWidth - r.right + "px";
