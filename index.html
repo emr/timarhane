@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.48">
+<meta name="app-version" content="2026-10-30.49">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -129,6 +129,8 @@
   #viewer[hidden] { display: none; }
   #cinema { position: fixed; inset: 4vh 4vw; z-index: 19; display: flex; flex-direction: column; background: #000; border-radius: 8px; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .6); }
   #cinema[hidden] { display: none; }
+  #ytToast { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); z-index: 19; background: #222; color: #fff; padding: .4rem .6rem; border-radius: 6px; display: flex; gap: .4rem; align-items: center; }
+  #ytToast[hidden] { display: none; }
   #cinema .bar { display: flex; justify-content: space-between; align-items: center; color: #fff; padding: .3rem .6rem; }
   #ytbox, #ytbox iframe { flex: 1; width: 100%; height: 100%; border: 0; }
   #viewer img { max-width: 95vw; max-height: 95vh; }
@@ -376,7 +378,7 @@
 <body>
 <h1>wstest chat</h1>
 <div id="me"><span id="meName" title="Click to rename"></span><span id="meCoins"></span><span id="meAv"></span><span id="meDone" title="Your finished kanban cards"></span></div>
-<div id="cinema" hidden><div class="bar"><b>🎬 Cinema</b><button type="button" id="cinemaClose" title="Close">✖</button></div><div id="ytbox"></div></div>
+<div id="ytToast" hidden>🎬 A movie is playing — <button type="button" id="ytJoin">Join</button><button type="button" id="ytToastX" title="Dismiss">✖</button></div><div id="cinema" hidden><div class="bar"><b>🎬 Cinema</b><button type="button" id="cinemaClose" title="Close">✖</button></div><div id="ytbox"></div></div>
 <div id="viewer" hidden title="Click or press Esc to close"><img alt=""></div>
 <div id="status">connecting…</div>
 <div id="leaders"></div>
@@ -1507,8 +1509,18 @@
   }
   // ---- cinema: a YouTube link in chat opens a shared player; play/pause/seek go to everyone over
   // the call data channels. Closing is local. ----
-  const YT_RE = /(?:youtube\.com\/(?:watch\?(?:\S*?&)?v=|shorts\/)|youtu\.be\/)([\w-]{11})/;
-  let ytPlayer = null, ytId = null, ytMute = 0, ytApi = null, ytLast = null;
+  const YT_RE = /(?:youtube\.com\/(?:watch\?(?:\S*?[&;])?v=|shorts\/)|youtu\.be\/)([\w-]{11})/;
+  let ytPlayer = null, ytId = null, ytMute = 0, ytApi = null, ytLast = null, ytOffer = null;
+  const ytStart = (text) => { // t=324s, t=324, t=1m4s (also after "&amp;")
+    const t = /[?&;#]t=(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?(?![\w])/.exec(text);
+    return t ? (+t[1] || 0) * 3600 + (+t[2] || 0) * 60 + (+t[3] || 0) : 0;
+  };
+  $("ytToastX").onclick = () => { $("ytToast").hidden = true; ytOffer = null; };
+  $("ytJoin").onclick = () => {
+    $("ytToast").hidden = true;
+    const m = ytOffer; ytOffer = null;
+    if (m) openCinema(m.id, Number(m.time) + (m.playing ? Math.min(30, Math.max(0, (Date.now() - m.got) / 1000)) : 0), !!m.playing);
+  };
   const loadYT = () => ytApi ||= new Promise((r) => {
     if (window.YT?.Player) return r();
     const prev = window.onYouTubeIframeAPIReady;
@@ -1569,7 +1581,11 @@
     if (m.a === "sync?") {
       if (ytPlayer && ytId) dc.send(JSON.stringify({ t: "yt", a: "state", id: ytId, time: ytNow(), playing: ytPlaying(), at: Date.now() }));
     } else if (m.a === "state") {
-      if (typeof m.id === "string" && /^[\w-]{11}$/.test(m.id)) openCinema(m.id, late({ ...m, a: m.playing ? "play" : "pause" }), !!m.playing);
+      if (typeof m.id !== "string" || !/^[\w-]{11}$/.test(m.id)) return;
+      const time = late({ ...m, a: m.playing ? "play" : "pause" });
+      if (!$("cinema").hidden) return openCinema(m.id, time, !!m.playing); // already watching (Watch button): sync
+      ytOffer = { id: m.id, time, playing: m.playing, got: Date.now() }; // otherwise just offer it
+      $("ytToast").hidden = false;
     } else if (["play", "pause", "seek"].includes(m.a) && ytPlayer && (!m.id || m.id === ytId)) {
       ytApply(m.a, late(m));
     }
@@ -1733,7 +1749,7 @@
       w.textContent = "🎬 Watch";
       w.onclick = () => { openCinema(yt[1], 0, false); ytSend({ a: "sync?" }); };
       parts.push(" ", w);
-      if (live) openCinema(yt[1]);
+      if (live) openCinema(yt[1], ytStart(m.text));
     }
     add(parts);
     if (pinned) {
