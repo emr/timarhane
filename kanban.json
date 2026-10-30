@@ -411,7 +411,7 @@
   "id": 69,
   "title": "Yeni para birimi + borsa: alış/satış emirleri (emir defteri)",
   "by": "emo",
-  "status": "doing"
+  "status": "done"
  },
  {
   "id": 70,
@@ -423,6 +423,6 @@
   "id": 71,
   "title": "🏛️ Banka: faiz sadece vadeli hesapta, bankadan cüzdana para çekme, cüzdana faiz yok",
   "by": "emo",
-  "status": "todo"
+  "status": "doing"
  }
 ]
