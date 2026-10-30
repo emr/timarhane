@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.58">
+<meta name="app-version" content="2026-10-30.59">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -41,6 +41,7 @@
   #fullBtn { position: absolute; top: .5rem; right: .5rem; z-index: 2; padding: .2rem .55rem; }
   #stage .label { position: absolute; left: .5rem; bottom: .5rem; color: #fff; background: rgba(0, 0, 0, .55); padding: .1rem .45rem; border-radius: 4px; font-size: 13px; }
   .tile.speaking { outline: 3px solid var(--ok); outline-offset: -3px; }
+  .tile.camhide { display: none; } /* camera off while sharing: only the screen tile shows (kanban #84) */
   #videos:empty { display: none; }
   .tile { position: relative; background: var(--stagebg); border-radius: 8px; overflow: hidden; flex-shrink: 0; height: 100%; }
   .tile video { width: auto; height: 100%; display: block; } /* each video keeps its own shape, nothing cropped */
@@ -667,6 +668,7 @@
     const peer = { pc, tile, video, name: peerName, pending: [] };
     peers.set(id, peer);
     pc.ondatachannel = (e) => wireImages(peer, e.channel); // images from people who called you
+    peer.camOn = true; // until a {t:"cam"} message says otherwise (older pages never send it)
     tile.append(modBar(peerName));
     peer.netq = Object.assign(document.createElement("span"), { className: "netq", hidden: true });
     peer.netq.innerHTML = "<i></i><i></i><i></i><i></i>";
@@ -834,6 +836,29 @@
     if (!track) return;
     track.enabled = !track.enabled;
     btn.textContent = track.enabled ? onText : offText;
+    camChanged();
+  }
+  // ---- camera off + sharing (kanban #84): peers learn the camera state over the data channel ({t:"cam", on});
+  // while someone shares with the camera off (or no camera) their camera tile is hidden so only the screen tile shows. ----
+  const camOn = () => !!localStream?.getVideoTracks()[0]?.enabled;
+  let lastCam = null;
+  function sendCam(dc) { try { if (dc?.readyState === "open") dc.send(JSON.stringify({ t: "cam", on: camOn() })); } catch {} }
+  function camChanged() {
+    if (localStream && camOn() !== lastCam) { lastCam = camOn(); for (const p of peers.values()) sendCam(p.dc); }
+    syncCamHide();
+  }
+  function hideCam(tile, screenTile, hide) {
+    if (!tile) return;
+    hide = !!(hide && screenTile);
+    tile.classList.toggle("camhide", hide);
+    tile.camAlt = hide ? screenTile : null;
+    const wave = (hide ? tile : screenTile)?.querySelector(":scope > .wave");
+    if (wave) (hide ? screenTile : tile).append(wave); // the sound wave goes with whichever tile is visible
+  }
+  function syncCamHide() {
+    const self = document.querySelector("#videos .tile.self:not(.sharing)");
+    hideCam(self, myScreenTile, screenTrack && !camOn());
+    for (const p of peers.values()) hideCam(p.tile, p.screenTile, !p.camOn);
   }
 
   joinBtn.onclick = () => (inCall ? leaveCall(true) : joinCall());
@@ -1405,6 +1430,7 @@
     }
     if (mod.mute.has(name)) localStream?.getAudioTracks().forEach((t) => (t.enabled = false));
     if (mod.hide.has(name)) localStream?.getVideoTracks().forEach((t) => (t.enabled = false));
+    camChanged();
     if (mod.kick.has(name) && !kickedOut) {
       kickedOut = true;
       leaveCall(true);
@@ -1495,8 +1521,9 @@
       : [...peers.values()].find((p) => p.name === pinnedName)?.tile);
     if (pinTile?.isConnected) tiles = [pinTile];
     if (myPin?.isConnected) tiles = [myPin]; // your own pin wins on your screen
+    tiles = [...new Set(tiles.map((t) => (t.camAlt?.isConnected ? t.camAlt : t)))]; // a hidden camera tile is shown by its screen tile
     if (!tiles.length) {
-      const t = document.querySelector("#videos .tile:not(.self)") || document.querySelector("#videos .tile.self");
+      const t = document.querySelector("#videos .tile:not(.self):not(.camhide)") || document.querySelector("#videos .tile.self:not(.camhide)");
       if (t) tiles = [t];
     }
     const slotOf = (t) => (stageTiles.includes(t) ? stageTiles.indexOf(t) : 9);
@@ -1599,7 +1626,7 @@
       s.tile.classList.add("sharing");
       s.video.srcObject = new MediaStream([screenTrack]);
       myScreenTile = s.tile;
-    } else if (!screenTrack && myScreenTile) { myScreenTile.remove(); myScreenTile = null; }
+    } else if (!screenTrack && myScreenTile) { hideCam(document.querySelector("#videos .tile.self:not(.sharing)"), myScreenTile, false); myScreenTile.remove(); myScreenTile = null; }
     for (const p of peers.values()) {
       const want = sharers.has(p.name) && p.screenTrack;
       if (want && !p.screenTile) {
@@ -1609,8 +1636,9 @@
         s.video.play().catch(() => {});
         s.tile.classList.toggle("modhidden", mod.hide.has(p.name));
         p.screenTile = s.tile;
-      } else if (!want && p.screenTile) { p.screenTile.remove(); p.screenTile = null; }
+      } else if (!want && p.screenTile) { hideCam(p.tile, p.screenTile, false); p.screenTile.remove(); p.screenTile = null; }
     }
+    syncCamHide();
   }
   shareBtn.onclick = () => (screenTrack ? stopShare() : startShare());
   $("fullBtn").onclick = () => (document.fullscreenElement ? document.exitFullscreen() : stage.requestFullscreen?.());
@@ -1627,8 +1655,13 @@
     dc.onmessage = (e) => {
       if (mod.kick.has(peer.name)) return;
       if (typeof e.data !== "string") return showImage(peer.name, new Blob([e.data], { type: "image/jpeg" }));
-      try { const m = JSON.parse(e.data); if (m.t === "yt") ytRecv(dc, m); } catch {}
+      try {
+        const m = JSON.parse(e.data);
+        if (m.t === "yt") ytRecv(dc, m);
+        if (m.t === "cam") { peer.camOn = !!m.on; syncCamHide(); }
+      } catch {}
     };
+    if (dc.readyState === "open") sendCam(dc); else dc.addEventListener("open", () => sendCam(dc));
     const ask = () => dc.send(JSON.stringify({ t: "yt", a: "sync?" })); // newcomer: is anyone watching something?
     if (dc.readyState === "open") ask(); else dc.addEventListener("open", ask);
   }
