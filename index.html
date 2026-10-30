@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.40">
+<meta name="app-version" content="2026-10-30.41">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -156,6 +156,23 @@
   @keyframes nudgeFlash { 0%, 60% { outline-color: var(--gold); } 100% { outline-color: transparent; } }
   body.nudge { animation: nudge .7s linear; }
   @media (prefers-reduced-motion: reduce) { body.nudge { animation: nudgeFlash .7s ease-out; outline: 4px solid transparent; outline-offset: -4px; } }
+  /* ===== Metin stone (kanban #59) ===== */
+  #metin { position: fixed; z-index: 900; width: 120px; margin-left: -60px; text-align: center; user-select: none; cursor: pointer; animation: metinDrop .6s cubic-bezier(.3,1.6,.5,1); transition: opacity .8s; }
+  #metin .rock { font-size: 72px; line-height: 1; filter: drop-shadow(0 4px 6px #000a); }
+  #metin .mname { font: bold 13px sans-serif; color: #ffd27a; text-shadow: 0 1px 2px #000; }
+  #metin .hp { height: 8px; background: #400; border: 1px solid #000; border-radius: 4px; overflow: hidden; margin: 3px 6px 0; }
+  #metin .hp i { display: block; height: 100%; background: linear-gradient(#f55, #b00); transition: width .15s; }
+  #metin.hit .rock { animation: metinShake .18s linear; }
+  #metin.gone { animation: metinCrumble .7s ease-in forwards; pointer-events: none; }
+  #metin.fade { opacity: 0; pointer-events: none; }
+  .metinDmg { position: fixed; z-index: 901; pointer-events: none; font: bold 20px sans-serif; color: #ff4d4d; text-shadow: 0 1px 2px #000; animation: metinFloat .8s ease-out forwards; }
+  .metinSpark { position: fixed; z-index: 901; pointer-events: none; width: 6px; height: 6px; border-radius: 50%; background: #ffe066; box-shadow: 0 0 6px #ffb300; animation: metinSpark .4s ease-out forwards; }
+  @keyframes metinDrop { 0% { transform: translateY(-60vh); } 100% { transform: none; } }
+  @keyframes metinShake { 25% { transform: translateX(-5px) rotate(-4deg); } 75% { transform: translateX(5px) rotate(4deg); } }
+  @keyframes metinCrumble { 30% { transform: scale(1.1); } 100% { transform: scale(.2) translateY(60px); opacity: 0; filter: grayscale(1); } }
+  @keyframes metinFloat { to { transform: translateY(-50px); opacity: 0; } }
+  @keyframes metinSpark { to { transform: translate(var(--dx), var(--dy)); opacity: 0; } }
+  /* ===== end Metin stone (kanban #59) ===== */
 </style>
 <!-- ===== MSN theme + theme picker (kanban #57): CSS. The JS block is at the end of <body>. ===== -->
 <script>try { if (localStorage.getItem("uiTheme") === "msn") document.documentElement.classList.add("msn"); } catch {} /* before first paint: no flash */</script>
@@ -1637,6 +1654,78 @@
   setInterval(async () => {
     try { checkUpdate(await (await fetch(location.pathname, { cache: "no-store" })).text()); } catch {}
   }, 30000);
+  // ===== Metin stone (kanban #59): "/metin" in chat (live only, 60 s global cooldown) or every 5 minutes by the
+  // clock drops one stone for everyone. Position/HP are seeded from the timestamp, hits go over the "img" data channel.
+  const METIN_HP = 300, METIN_HIT = 2, METIN_BONUS = 50, METIN_LIFE = 60000, METIN_CD = 60000, METIN_EVERY = 300000;
+  let metin = null, metinLastCmd = 0, metinSlot = Math.floor(Date.now() / METIN_EVERY);
+  function metinRng(seed) { let s = seed % 2147483647 || 1; return () => (s = s * 16807 % 2147483647) / 2147483647; }
+  function metinSpawn(seed) {
+    if (metin) return;
+    const r = metinRng(seed), el = document.createElement("div"), id = String(seed);
+    el.id = "metin";
+    el.innerHTML = '<div class="rock">🪨</div><div class="mname">Metin taşı</div><div class="hp"><i style="width:100%"></i></div>';
+    el.style.left = (10 + r() * 80) + "vw"; el.style.top = (15 + r() * 60) + "vh";
+    const max = METIN_HP + Math.floor(r() * 5) * 20;
+    metin = { id, hp: max, max, el, timer: setTimeout(() => metinEnd(id, "fade"), METIN_LIFE) };
+    el.onclick = (e) => metinClick(e);
+    document.body.append(el);
+    add([document.createTextNode("🪨 Bir Metin taşı düştü! Tıkla, vur, coin kazan.")], "sys");
+  }
+  function metinEnd(id, cls) {
+    if (!metin || metin.id !== id) return;
+    const el = metin.el; clearTimeout(metin.timer); metin = null;
+    el.classList.add(cls); setTimeout(() => el.remove(), 900);
+  }
+  function metinApply(id, dmg) { // returns true if this hit broke it
+    if (!metin || metin.id !== id || !(dmg > 0 && dmg < 50)) return false;
+    metin.hp = Math.max(0, metin.hp - dmg);
+    metin.el.querySelector(".hp i").style.width = (100 * metin.hp / metin.max) + "%";
+    metin.el.classList.remove("hit"); void metin.el.offsetWidth; metin.el.classList.add("hit");
+    if (metin.hp > 0) return false;
+    metinEnd(id, "gone");
+    return true;
+  }
+  function metinClick(e) {
+    if (!metin) return;
+    const id = metin.id, dmg = 5 + Math.floor(Math.random() * 8);
+    const d = document.createElement("div"); d.className = "metinDmg"; d.textContent = "-" + dmg;
+    d.style.left = e.clientX + "px"; d.style.top = (e.clientY - 20) + "px"; document.body.append(d); setTimeout(() => d.remove(), 900);
+    for (let i = 0; i < 5; i++) {
+      const s = document.createElement("div"); s.className = "metinSpark";
+      s.style.left = e.clientX + "px"; s.style.top = e.clientY + "px";
+      s.style.setProperty("--dx", (Math.random() * 60 - 30) + "px"); s.style.setProperty("--dy", (Math.random() * 60 - 30) + "px");
+      document.body.append(s); setTimeout(() => s.remove(), 450);
+    }
+    if (!sfxMuted) try { tone("square", 220, 90, 0, 0.09, 0.12); tone("triangle", 900, 400, 0, 0.05, 0.08); } catch {}
+    const msg = JSON.stringify({ t: "metin", id, dmg });
+    for (const p of peers.values()) if (p.dc?.readyState === "open") try { p.dc.send(msg); } catch {}
+    coins = Number(localStorage.getItem("coins") ?? coins) + METIN_HIT; localStorage.setItem("coins", coins); paintCoins(); // quiet earn: no chat line per hit
+    if (metinApply(id, dmg)) {
+      earn(METIN_BONUS, "Metin taşı son vuruş");
+      send({ type: "chat", text: `🪨 Metin taşı kırıldı! Son vuruş: ${name} (+${METIN_BONUS} 🪙)⁣game` });
+    }
+  }
+  const metinWire = wireImages;
+  wireImages = function (peer, dc) {
+    metinWire(peer, dc);
+    dc.addEventListener("message", (e) => {
+      if (typeof e.data !== "string" || mod.kick.has(peer.name)) return;
+      try { const m = JSON.parse(e.data); if (m.t === "metin") metinApply(String(m.id), Number(m.dmg)); } catch {}
+    });
+  };
+  const metinRender = renderChat;
+  renderChat = function (m, live = false) {
+    if (m.text?.trim() === "/metin" && !mod.kick.has(m.from)) {
+      if (live && m.at - metinLastCmd >= METIN_CD && !metin) { metinLastCmd = m.at; metinSpawn(m.at); add([timeEl(m.at), document.createTextNode(`🪨 ${m.from} bir Metin taşı düşürdü`)], "sfx"); }
+      return;
+    }
+    return metinRender(m, live);
+  };
+  setInterval(() => {
+    const slot = Math.floor(Date.now() / METIN_EVERY);
+    if (slot !== metinSlot) { metinSlot = slot; metinSpawn(slot * METIN_EVERY); }
+  }, 2000);
+  // ===== end Metin stone (kanban #59) =====
 </script>
 <!-- ===== MSN theme + theme picker (kanban #57): JS. Choice per browser in localStorage "uiTheme" ("default" | "msn"). ===== -->
 <script>
