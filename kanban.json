@@ -453,7 +453,7 @@
   "id": 76,
   "title": "metin taşlarının bir çok farklı çeşidi olsun. kesince kişilere özel ürünler çıksın envanterlere dağıtılsın",
   "by": "emo",
-  "status": "doing"
+  "status": "done"
  },
  {
   "id": 77,
@@ -494,6 +494,12 @@
  {
   "id": 83,
   "title": "🧩 Hextris: hexagon puzzle game",
+  "by": "emo",
+  "status": "todo"
+ },
+ {
+  "id": 84,
+  "title": "kamera kapalı ve ekran paylaşıyorsa tek çerçeve görülmeli",
   "by": "emo",
   "status": "todo"
  }
