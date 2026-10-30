@@ -429,7 +429,7 @@
   "id": 72,
   "title": "geçmişe gittikçe eski mesajlar yüklensin",
   "by": "emo",
-  "status": "doing"
+  "status": "done"
  },
  {
   "id": 73,
@@ -447,6 +447,6 @@
   "id": 75,
   "title": "ekran paylaşımı yeni bir video çerçevesinde görünsün kamera yayını kesilmesin",
   "by": "emo",
-  "status": "todo"
+  "status": "doing"
  }
 ]

@@ -12,6 +12,20 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     return res.end(html);
   }
+  if (req.url === "/history" || req.url.startsWith("/history?")) {
+    // Older chat pages for the client (kanban #72): up to `limit` messages with at < before, oldest first.
+    const q = new URL(req.url, "http://x").searchParams;
+    const before = Number(q.get("before")) || Infinity, limit = Math.min(200, Math.max(1, Number(q.get("limit")) || 100));
+    let all = [];
+    try {
+      all = (await readFile(new URL("./history.jsonl", import.meta.url), "utf8")).split("\n").filter(Boolean)
+        .map((l) => { try { return JSON.parse(l); } catch { return null; } })
+        .filter((m) => m && m.at < before);
+    } catch {}
+    const messages = all.slice(-limit).map(({ from, text, at }) => ({ from, text, at }));
+    res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+    return res.end(JSON.stringify({ messages, more: all.length > messages.length }));
+  }
   if (req.url === "/health") {
     res.writeHead(200, { "content-type": "text/plain" });
     return res.end("ok");

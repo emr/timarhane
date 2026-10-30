@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.53">
+<meta name="app-version" content="2026-10-30.54">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -563,10 +563,10 @@
 {"id": 69, "title": "Yeni para birimi + borsa: alış/satış emirleri (emir defteri)", "by": "emo", "status": "done"},
 {"id": 70, "title": "HATA: sinema her yenilemede açılıyor, sadece link ilk gönderilince açılmalı", "by": "emo", "status": "done"},
 {"id": 71, "title": "🏛️ Banka: faiz sadece vadeli hesapta, bankadan cüzdana para çekme, cüzdana faiz yok", "by": "emo", "status": "done"},
-{"id": 72, "title": "geçmişe gittikçe eski mesajlar yüklensin", "by": "emo", "status": "doing"},
+{"id": 72, "title": "geçmişe gittikçe eski mesajlar yüklensin", "by": "emo", "status": "done"},
 {"id": 73, "title": "envanter özelliği: satın alınanlar kullanılmaya hazır olarak beklesin", "by": "emo", "status": "done"},
 {"id": 74, "title": "Order book should be persistent", "by": "host", "status": "done"},
-{"id": 75, "title": "ekran paylaşımı yeni bir video çerçevesinde görünsün kamera yayını kesilmesin", "by": "emo", "status": "todo"}
+{"id": 75, "title": "ekran paylaşımı yeni bir video çerçevesinde görünsün kamera yayını kesilmesin", "by": "emo", "status": "doing"}
 ]</script>
 <script id="chat-history" type="application/json">[]</script>
 <script id="ex-log" type="application/json">[]</script>
@@ -1854,6 +1854,46 @@
   } catch (err) {
     console.error("could not load chat history", err);
   }
+  // ---- Older messages (kanban #72): scrolling to the top (or the button) fetches GET /history?before=<at> from server.js.
+  // They are drawn DISPLAY-ONLY by olderLine, never through renderChat: no moderation, boosts, exchange, games, sounds or cinema.
+  // Marker messages show only their readable part as grey lines. A 404 (older server) or any error hides the row quietly. ----
+  let olderAt = (() => { try { return JSON.parse($("chat-history").textContent || "[]")[0]?.at; } catch {} })(), olderBusy = false;
+  const olderRow = document.createElement("div"), olderBtn = document.createElement("button");
+  olderRow.className = "sys"; olderRow.id = "olderRow";
+  olderBtn.type = "button"; olderBtn.textContent = "⬆ Load older messages";
+  olderRow.append(olderBtn);
+  if (olderAt) log.prepend(olderRow);
+  function olderLine(m) {
+    const d = document.createElement("div"), t = String(m.text ?? ""), k = t.indexOf("\u2063");
+    if (IMG_RE.test(t)) { d.className = "sfx"; d.append(timeEl(m.at), `🖼️ ${m.from} sent an image (images aren't saved)`); return d; }
+    if (k >= 0 || t.trim().startsWith("/")) {
+      const txt = k >= 0 ? t.slice(0, k) : `${m.from}: ${t.trim()}`;
+      if (!txt.trim()) return null;
+      d.className = "sfx"; d.append(timeEl(m.at), txt); return d;
+    }
+    const b = document.createElement("span");
+    b.className = "from"; b.style.color = nameColor(m.from); b.textContent = m.from + ": ";
+    d.append(timeEl(m.at), b, t);
+    return d;
+  }
+  async function loadOlder() {
+    if (olderBusy || !olderAt || !olderRow.isConnected) return;
+    olderBusy = true;
+    try {
+      const r = await fetch(`/history?before=${olderAt}&limit=100`, { cache: "no-store" });
+      if (!r.ok) throw 0;
+      const { messages = [], more } = await r.json();
+      const a = olderRow.nextElementSibling, y = a?.getBoundingClientRect().top;
+      const frag = document.createDocumentFragment();
+      for (const m of messages) { const d = !mod.kick.has(m.from) && olderLine(m); if (d) frag.append(d); }
+      olderRow.after(frag);
+      if (a) log.scrollTop += a.getBoundingClientRect().top - y; // keep the line you were reading in place
+      if (messages.length) olderAt = messages[0].at;
+      if (!more) { olderAt = 0; olderRow.replaceChildren("Beginning of chat"); }
+    } catch { olderAt = 0; olderRow.remove(); } finally { olderBusy = false; }
+  }
+  olderBtn.onclick = loadOlder;
+  log.addEventListener("scroll", () => { if (log.scrollTop < 40 && !logPinned) loadOlder(); });
   enforceMod();
   if (!kickedOut) connect();
 
