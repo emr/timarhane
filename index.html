@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.35">
+<meta name="app-version" content="2026-10-30.36">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -92,11 +92,15 @@
   .bombfx.fart { background: rgba(120,160,30,.25); overflow: hidden; }
   .bombfx.fart .cloud { position: absolute; bottom: -40vh; width: 45vw; height: 45vh; border-radius: 50%; background: radial-gradient(circle, rgba(150,190,40,.75), rgba(110,160,30,.35) 55%, transparent 72%); filter: blur(18px); animation: stinkUp 4s ease-out forwards; }
   .bombfx.fart .stink { position: absolute; bottom: -10vh; font-size: 3rem; animation: stinkUp 4s ease-out forwards, stinkWob .6s ease-in-out infinite alternate; }
+  .bombfx.atom { background: #fff; opacity: 0; animation: atomGlow 3s ease-out forwards; }
+  @keyframes atomGlow { 0% { opacity: 0; } 15% { opacity: .85; } 100% { opacity: 0; } }
+  .atomcloud { position: fixed; left: 50%; bottom: -30vh; translate: -50% 0; font-size: min(40vh, 60vw); line-height: 1; pointer-events: none; z-index: 51; animation: atomUp 4.5s ease-out forwards; }
+  @keyframes atomUp { 0% { transform: translateY(0) scale(.5); opacity: 1; } 70% { opacity: 1; } 100% { transform: translateY(-75vh) scale(1.2); opacity: 0; } }
   @keyframes stinkUp { to { transform: translateY(-130vh) scale(1.4); } }
   @keyframes stinkWob { from { margin-left: -2vw; rotate: -12deg; } to { margin-left: 2vw; rotate: 12deg; } }
   .sndnote { position: fixed; left: 50%; bottom: 1rem; translate: -50% 0; z-index: 51; background: rgba(0,0,0,.8); color: #fff; padding: .4rem .8rem; border-radius: 8px; font-size: 14px; pointer-events: none; }
   .sfx { color: var(--muted); font-size: 14px; }
-  .tile .netq { position: absolute; bottom: .5rem; right: calc(.5rem + 86px); display: flex; align-items: flex-end; gap: 2px; height: 14px; background: rgba(0, 0, 0, .55); padding: .15rem .3rem; border-radius: 4px; cursor: default; }
+  .tile .netq { position: absolute; bottom: .5rem; right: .5rem; display: flex; align-items: flex-end; gap: 2px; height: 14px; background: rgba(0, 0, 0, .55); padding: .15rem .3rem; border-radius: 4px; cursor: default; }
   .tile .netq[hidden] { display: none; }
   .tile .netq i { width: 3px; border-radius: 1px; background: rgba(255, 255, 255, .25); }
   .tile .netq i:nth-child(1) { height: 25%; } .tile .netq i:nth-child(2) { height: 50%; } .tile .netq i:nth-child(3) { height: 75%; } .tile .netq i:nth-child(4) { height: 100%; }
@@ -111,6 +115,7 @@
   .tile .modbar button { padding: .1rem .35rem; font-size: 13px; }
   .tile.modhidden video { visibility: hidden; }
   .tile .wave { position: absolute; right: .5rem; bottom: .5rem; width: 80px; height: 16px; pointer-events: none; }
+  .tile .netq:not([hidden]) ~ .wave { right: calc(.5rem + 34px); } /* signal bars sit in the corner, the wave just left of them */
   .chatimg { display: block; max-width: min(100%, 240px); max-height: 180px; margin: .25rem 0; border-radius: 6px; cursor: zoom-in; }
   #viewer { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .85); cursor: zoom-out; }
   #viewer[hidden] { display: none; }
@@ -685,9 +690,31 @@
       o.start(t); o2.start(t); o.stop(t + D + 0.05); o2.stop(t + D + 0.05);
       noise(0, 0.35, 0.5, 400, "lowpass"); noise(D - 0.3, 0.3, 0.3, 300, "lowpass");
     } },
+    atom: { emoji: "☢️", name: "Atom bombası", coins: 1000, ms: 3000, sound() { // deep rumble, ~4.5 s
+      tone("sine", 70, 28, 0, 4.2, 0.6); tone("sawtooth", 45, 22, 0, 3.5, 0.12);
+      noise(0, 4.5, 0.7, 160, "lowpass"); noise(0.05, 1.2, 0.5, 400, "lowpass");
+    } },
   };
   const BOMB_RE = /\u2063bomb:(\w+):(.*)$/, lastBomb = new Map(), BOMB_COOLDOWN = 10000;
+  // ⚡🔁 rapid fire power-up: sender's bomb cooldown drops to 1.5 s for 60 s; the marker tells every page to accept it
+  const RAPID_RE = /\u2063rapid:(.*)$/, rapidUntil = new Map(), RAPID_MS = 60000, RAPID_COOLDOWN = 1500, RAPID_COST = 400;
+  const bombCooldown = (who, now) => now < (rapidUntil.get(who) || 0) ? RAPID_COOLDOWN : BOMB_COOLDOWN;
+  function renderRapid(m, live) {
+    add([timeEl(m.at), document.createTextNode(`⚡🔁 ${m.from} Seri atış aldı (60 sn bomba bekleme süresi yok)`)], "sfx");
+    if (live) rapidUntil.set(m.from, Date.now() + RAPID_MS);
+  }
   function bombFx(kind, ms) {
+    if (kind === "atom") { // ONE slow glow (no repeated flashing), a rising mushroom cloud, the nudge shake unless reduced motion
+      const c = document.createElement("div"); c.className = "atomcloud"; c.textContent = "🍄";
+      document.body.append(c); setTimeout(() => c.remove(), 4600);
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        document.body.classList.remove("nudge"); void document.body.offsetWidth; document.body.classList.add("nudge");
+        setTimeout(() => document.body.classList.remove("nudge"), 750);
+      }
+      const g = document.createElement("div"); g.className = "bombfx atom";
+      document.body.append(g); setTimeout(() => g.remove(), ms + 200);
+      return;
+    }
     const d = document.createElement("div");
     d.className = "bombfx " + kind;
     if (kind === "fart") for (let i = 0; i < 14; i++) {
@@ -705,7 +732,7 @@
   function renderBomb(m, bomb, kind, to, live) {
     add([timeEl(m.at), document.createTextNode(`${bomb.emoji} ${m.from} threw a ${bomb.name} at ${to === "all" ? "everyone" : to}`)], "sfx");
     const now = Date.now();
-    if (!live || (to !== "all" && to !== name) || now - (lastBomb.get(m.from) || 0) < BOMB_COOLDOWN) return; // per-sender cooldown
+    if (!live || (to !== "all" && to !== name) || now - (lastBomb.get(m.from) || 0) < bombCooldown(m.from, now)) return; // per-sender cooldown (1.5 s with rapid fire)
     lastBomb.set(m.from, now);
     bombFx(kind, bomb.ms);
     if (bomb.sound && !sfxMuted) try {
@@ -716,14 +743,25 @@
       bomb.sound();
     } catch (err) { console.warn("sound failed", err); }
   }
-  let myLastBomb = 0;
+  let myLastBomb = 0, myRapidUntil = 0;
   $("marketList").append(...Object.entries(BOMBS).map(([id, bm]) => mcard(bm.emoji, bm.name, bm.coins, () => {
-    const wait = BOMB_COOLDOWN - (Date.now() - myLastBomb);
+    const wait = (Date.now() < myRapidUntil ? RAPID_COOLDOWN : BOMB_COOLDOWN) - (Date.now() - myLastBomb);
     if (wait > 0) return alert(`Wait ${Math.ceil(wait / 1000)} s before the next bomb.`);
     if (!spend(bm.coins)) return;
     myLastBomb = Date.now();
     send({ type: "chat", text: `${bm.emoji} ${bm.name} → everyone\u2063bomb:${id}:all` });
   }, "Satın al")));
+  const rapidCard = mcard("⚡🔁", "Seri atış (60 sn)", RAPID_COST, () => {
+    if (!spend(RAPID_COST)) return;
+    myRapidUntil = Date.now() + RAPID_MS; paintRapid();
+    send({ type: "chat", text: `⚡🔁 ${name} Seri atış aldı\u2063rapid:${name}` });
+  }, "Satın al");
+  const paintRapid = () => {
+    const left = Math.ceil((myRapidUntil - Date.now()) / 1000);
+    rapidCard.querySelector(".price").textContent = left > 0 ? `⏱️ ${left} sn kaldı` : `🪙 ${RAPID_COST}`;
+  };
+  setInterval(paintRapid, 1000);
+  $("marketList").append(rapidCard);
   $("mGiftList").append(...Object.entries(GIFTS).map(([id, g]) => mcard(g.emoji, g.name, g.coins, () => {
     const to = $("mGiftTo").value;
     if (!spend(g.coins)) return;
@@ -1376,6 +1414,7 @@
     if (IMG_RE.test(m.text)) return add([timeEl(m.at), document.createTextNode(`🖼️ ${m.from} sent an image` + (live ? "" : " (images aren't saved)"))], "sfx");
     const g = GIFT_RE.exec(m.text);
     if (g && GIFTS[g[1]]) return renderGift(m, GIFTS[g[1]], g[2], live);
+    if (RAPID_RE.test(m.text)) return renderRapid(m, live);
     const bb = BOMB_RE.exec(m.text);
     if (bb && BOMBS[bb[1]]) return renderBomb(m, BOMBS[bb[1]], bb[1], bb[2], live);
     if (NUDGE_RE.test(m.text)) return renderNudge(m, live);
