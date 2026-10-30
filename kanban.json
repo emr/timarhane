@@ -346,5 +346,11 @@
   "title": "🎮 Basit oyunlar (slot, yazı-tura, zar) coin ekonomisine bağlı",
   "by": "emo",
   "status": "doing"
+ },
+ {
+  "id": 59,
+  "title": "Metin taşı: ekrana düşer, herkes vurdukça coin kazanır, canı bitince yok olur (/metin veya 5 dk'da bir)",
+  "by": "emo",
+  "status": "todo"
  }
 ]

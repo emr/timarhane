@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.38">
+<meta name="app-version" content="2026-10-30.39">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -71,15 +71,19 @@
   @keyframes rise { to { transform: translateY(-110vh) rotate(25deg); opacity: 0; } }
   #sfxPanel { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; }
   #sfxPanel[hidden] { display: none; }
-  #marketPanel, #econPanel { position: fixed; inset: 0; z-index: 40; background: var(--overlay); display: flex; align-items: center; justify-content: center; }
-  #marketPanel[hidden], #econPanel[hidden] { display: none; }
+  #marketPanel, #econPanel, #gamePanel { position: fixed; inset: 0; z-index: 40; background: var(--overlay); display: flex; align-items: center; justify-content: center; }
+  #marketPanel[hidden], #econPanel[hidden], #gamePanel[hidden] { display: none; }
   #coins, #meCoins { cursor: pointer; }
   #econBox { width: min(480px, 94vw) !important; line-height: 1.5; }
   #econBox ul { margin: .2rem 0 .6rem; padding-left: 1.2rem; }
-  #marketBox, #econBox { background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 14px; padding: 1rem 1.2rem; width: min(720px, 94vw); max-height: 88vh; overflow: auto; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
-  #marketBox .mhead, #econBox .mhead { display: flex; align-items: center; gap: .6rem; margin-bottom: .6rem; }
-  #marketBox .mhead h3, #econBox .mhead h3 { margin: 0; flex: 1; }
-  #mCoins { color: var(--gold); font-weight: bold; font-size: 1.1rem; }
+  #marketBox, #econBox, #gameBox { background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 14px; padding: 1rem 1.2rem; width: min(720px, 94vw); max-height: 88vh; overflow: auto; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+  #marketBox .mhead, #econBox .mhead, #gameBox .mhead { display: flex; align-items: center; gap: .6rem; margin-bottom: .6rem; }
+  #marketBox .mhead h3, #econBox .mhead h3, #gameBox .mhead h3 { margin: 0; flex: 1; }
+  #gameBox .gbet.on { background: var(--accent); color: #fff; }
+  #gameBox .gres { min-height: 1.4em; font-size: 14px; }
+  #gameBox .gopts { display: flex; flex-wrap: wrap; gap: .25rem; justify-content: center; }
+  #gameBox .gopts button { width: auto; padding: .2rem .45rem; }
+  #mCoins, #gCoins { color: var(--gold); font-weight: bold; font-size: 1.1rem; }
   #marketBox h4 { margin: .8rem 0 .4rem; display: flex; gap: .5rem; align-items: center; }
   .mgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: .7rem; }
   .mcard { background: var(--input); border: 1px solid var(--border); border-radius: 12px; padding: .7rem; display: flex; flex-direction: column; align-items: center; gap: .3rem; text-align: center; }
@@ -183,7 +187,7 @@
 </div>
 <div id="chatcol">
 <div id="log"></div>
-<form id="f"><input id="t" autocomplete="off" placeholder="Say something" autofocus><button>Send</button><button type="button" id="imgBtn" title="Send an image to everyone in the call (or paste one into the message box)">🖼️ Image</button><div class="row2"><button type="button" id="giftBtn">🎁 Gift</button><button type="button" id="sfxBtn">🔊 Sound</button><button type="button" id="nudgeBtn" title="Herkesin ekranını titret (MSN gibi)">📳 Titret</button><button type="button" id="marketBtn">🛒 Market</button><span id="coins" title="Your coins"></span><input type="file" id="imgFile" accept="image/*" hidden></div></form>
+<form id="f"><input id="t" autocomplete="off" placeholder="Say something" autofocus><button>Send</button><button type="button" id="imgBtn" title="Send an image to everyone in the call (or paste one into the message box)">🖼️ Image</button><div class="row2"><button type="button" id="giftBtn">🎁 Gift</button><button type="button" id="sfxBtn">🔊 Sound</button><button type="button" id="nudgeBtn" title="Herkesin ekranını titret (MSN gibi)">📳 Titret</button><button type="button" id="marketBtn">🛒 Market</button><button type="button" id="gameBtn">🎮 Oyunlar</button><span id="coins" title="Your coins"></span><input type="file" id="imgFile" accept="image/*" hidden></div></form>
 <div id="sfxPanel" hidden></div>
 <div id="marketPanel" hidden>
   <div id="marketBox" role="dialog" aria-label="Market">
@@ -192,6 +196,13 @@
     <div class="mgrid" id="marketList"></div>
     <h4>🎁 Hediyeler <select id="mGiftTo"><option value="everyone">everyone</option></select></h4>
     <div class="mgrid" id="mGiftList"></div>
+  </div>
+</div>
+<div id="gamePanel" hidden>
+  <div id="gameBox" role="dialog" aria-label="Oyunlar">
+    <div class="mhead"><h3>🎮 Oyunlar</h3><span id="gCoins"></span><button type="button" id="gameClose" title="Kapat">✖</button></div>
+    <h4>Bahis: <button type="button" class="gbet on" data-cost="10">10</button><button type="button" class="gbet" data-cost="50">50</button><button type="button" class="gbet" data-cost="100">100</button></h4>
+    <div class="mgrid" id="gameList"></div>
   </div>
 </div>
 <div id="econPanel" hidden>
@@ -621,7 +632,8 @@
     $("coins").textContent = `🪙 ${coins}`;
     paintMe();
     if ($("mCoins")) $("mCoins").textContent = `🪙 ${coins}`;
-    document.querySelectorAll(".mcard button[data-cost]").forEach((b) => { b.disabled = coins < Number(b.dataset.cost); });
+    if ($("gCoins")) $("gCoins").textContent = `🪙 ${coins}`;
+    document.querySelectorAll(".mcard button[data-cost], .gbet[data-cost]").forEach((b) => { b.disabled = coins < Number(b.dataset.cost); });
   };
   function mcard(emoji, label, cost, onBuy, buyText) {
     const c = document.createElement("div"), pic = document.createElement("div"), nm = document.createElement("div"), pr = document.createElement("div"), b = document.createElement("button");
@@ -791,6 +803,70 @@
   $("marketClose").onclick = closeMarket;
   $("marketPanel").addEventListener("click", (e) => { if (e.target === $("marketPanel")) closeMarket(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("marketPanel").hidden) closeMarket(); });
+  paintCoins();
+  // ---- 🎮 games vs the house: bet is deducted first, payout added on a win. Wins >= 100 are announced in chat (grey, no effect). ----
+  const GAME_RE = /⁣game$/, SLOT = ["🍒", "🍋", "🔔", "⭐", "7️⃣", "💎"], GAME_ANNOUNCE = 100;
+  let gameBet = 10, slotSpinning = false;
+  const rnd = (n) => Math.floor(Math.random() * n);
+  function gameCard(emoji, label, rule, opts) { // opts: [[buttonText, choice]]; returns {card, res}
+    const c = document.createElement("div"), pic = document.createElement("div"), nm = document.createElement("div"), pr = document.createElement("div"), box = document.createElement("div"), res = document.createElement("div");
+    c.className = "mcard"; pic.className = "pic"; pic.textContent = emoji; nm.textContent = label; pr.className = "price"; pr.textContent = rule;
+    box.className = "gopts"; res.className = "gres";
+    box.append(...opts.map(([t, ch]) => { const b = document.createElement("button"); b.type = "button"; b.textContent = t; b.dataset.cost = gameBet; b.dataset.choice = ch; return b; }));
+    c.append(pic, nm, pr, box, res);
+    return { card: c, pic, res, box };
+  }
+  function gameWin(res, bet, mult, text, announce) {
+    const win = bet * mult;
+    if (!win) { res.textContent = `${text} · -${bet} 🪙`; return; }
+    res.textContent = `${text} · +${win} 🪙`;
+    earn(win, "oyun");
+    if (win >= GAME_ANNOUNCE) send({ type: "chat", text: `${announce}, +${win} 🪙⁣game` });
+  }
+  const gSlot = gameCard("🎰", "Slot", "3 aynı 10x · 💎💎💎 50x · 2 aynı 2x", [["Çevir", "spin"]]);
+  gSlot.pic.textContent = "❔❔❔";
+  gSlot.box.onclick = (e) => {
+    if (!e.target.dataset.choice || slotSpinning) return;
+    const bet = gameBet;
+    if (!spend(bet)) return;
+    const reels = [rnd(6), rnd(6), rnd(6)].map((i) => SLOT[i]);
+    slotSpinning = true; gSlot.res.textContent = "…";
+    const iv = setInterval(() => { gSlot.pic.textContent = [0, 1, 2].map(() => SLOT[Math.floor(Math.random() * 6)]).join(""); }, 80);
+    setTimeout(() => {
+      clearInterval(iv); slotSpinning = false;
+      const r = reels.join(""), top = Math.max(...reels.map((x) => reels.filter((y) => y === x).length));
+      gSlot.pic.textContent = r;
+      gameWin(gSlot.res, bet, top === 3 ? (reels[0] === "💎" ? 50 : 10) : top === 2 ? 2 : 0, r, `🎰 ${name} slotta ${r} çıkardı`);
+    }, 1000);
+  };
+  const gCoin = gameCard("🪙", "Yazı-Tura", "bil, 2x", [["Yazı", "yazı"], ["Tura", "tura"]]);
+  gCoin.box.onclick = (e) => {
+    const ch = e.target.dataset.choice, bet = gameBet;
+    if (!ch || !spend(bet)) return;
+    const r = Math.random() < 0.5 ? "yazı" : "tura";
+    gameWin(gCoin.res, bet, r === ch ? 2 : 0, r === "yazı" ? "Yazı geldi" : "Tura geldi", `🪙 ${name} yazı-turada ${r} bildi`);
+  };
+  const gDice = gameCard("🎲", "Zar", "tam sayı 5x · alt/üst 2x", [..."123456"].map((n) => [n, n]).concat([["Alt 1-3", "low"], ["Üst 4-6", "high"]]));
+  gDice.box.onclick = (e) => {
+    const ch = e.target.dataset.choice, bet = gameBet;
+    if (!ch || !spend(bet)) return;
+    const n = rnd(6) + 1;
+    const mult = ch === String(n) ? 5 : (ch === "low" && n <= 3) || (ch === "high" && n >= 4) ? 2 : 0;
+    gDice.pic.textContent = "⚀⚁⚂⚃⚄⚅"[n - 1];
+    gameWin(gDice.res, bet, mult, `${n} geldi`, `🎲 ${name} zarda ${n} attı`);
+  };
+  $("gameList").append(gSlot.card, gCoin.card, gDice.card);
+  document.querySelectorAll(".gbet").forEach((b) => b.onclick = () => {
+    gameBet = Number(b.dataset.cost);
+    document.querySelectorAll(".gbet").forEach((x) => x.classList.toggle("on", x === b));
+    document.querySelectorAll("#gameList .gopts button").forEach((x) => x.dataset.cost = gameBet);
+    paintCoins();
+  });
+  const closeGames = () => { $("gamePanel").hidden = true; };
+  $("gameBtn").onclick = () => { paintCoins(); $("gamePanel").hidden = !$("gamePanel").hidden; };
+  $("gameClose").onclick = closeGames;
+  $("gamePanel").addEventListener("click", (e) => { if (e.target === $("gamePanel")) closeGames(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("gamePanel").hidden) closeGames(); });
   paintCoins();
   // ---- 🪙 help popup: click the balance (form row or top-right box) ----
   const closeEcon = () => { $("econPanel").hidden = true; };
@@ -1356,6 +1432,7 @@
     const bb = BOMB_RE.exec(m.text);
     if (bb && BOMBS[bb[1]]) return renderBomb(m, BOMBS[bb[1]], bb[1], bb[2], live);
     if (NUDGE_RE.test(m.text)) return renderNudge(m, live);
+    if (GAME_RE.test(m.text)) return add([timeEl(m.at), document.createTextNode(m.text.replace(GAME_RE, ""))], "sfx");
     const sx = SFX_RE.exec(m.text);
     if (sx && SOUNDS[sx[1]]) return renderSfx(m, SOUNDS[sx[1]], live);
     const time = document.createElement("span");
