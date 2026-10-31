@@ -502,5 +502,11 @@
   "title": "kamera kapalı ve ekran paylaşıyorsa tek çerçeve görülmeli",
   "by": "emo",
   "status": "done"
+ },
+ {
+  "id": 85,
+  "title": "Mobilde arka kameraya geçiş (🔄 kamera değiştir butonu)",
+  "by": "Emobile",
+  "status": "todo"
  }
 ]
