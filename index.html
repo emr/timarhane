@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.60">
+<meta name="app-version" content="2026-10-30.61">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -46,7 +46,7 @@
   .tile { position: relative; background: var(--stagebg); border-radius: 8px; overflow: hidden; flex-shrink: 0; height: 100%; }
   .tile video { width: auto; height: 100%; display: block; } /* each video keeps its own shape, nothing cropped */
   .tile.self video { transform: scaleX(-1); }
-  .tile.self.sharing video { transform: none; }
+  .tile.self.sharing video, .tile.self.rear video { transform: none; } /* rear camera is not mirrored (kanban #85) */
   .tile .pinme { position: absolute; top: .4rem; left: .4rem; padding: .1rem .35rem; font-size: 13px; opacity: .6; }
   .tile .pinme.on { opacity: 1; outline: 2px solid var(--ok); }
   .tile .label { position: absolute; left: .5rem; bottom: .5rem; color: #fff; background: rgba(0, 0, 0, .55); padding: .1rem .45rem; border-radius: 4px; font-size: 13px; }
@@ -454,6 +454,7 @@
   <button id="join" hidden disabled>Join call</button>
   <button id="mic" hidden>Mute</button>
   <button id="cam" hidden>Camera off</button>
+  <button id="flipBtn" hidden title="Switch between front and rear camera">🔄 Flip camera</button>
   <button id="shareBtn" hidden>🖥️ Share screen</button>
   <button id="theme" type="button">Light mode</button>
   <button id="nameBtn" type="button">✏️ Name</button>
@@ -796,7 +797,7 @@
   // ---- joining and leaving ----
   async function getMedia() {
     try {
-      return await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      return await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing }, audio: true });
     } catch {
       return navigator.mediaDevices.getUserMedia({ audio: true }); // no camera: audio only
     }
@@ -824,6 +825,7 @@
     }
     const self = makeTile(`${name} (you)`, true);
     self.video.srcObject = localStream;
+    self.tile.classList.toggle("rear", facing === "environment");
     addMeter(self.tile, localStream);
     inCall = true;
     joinBtn.textContent = "Leave call";
@@ -831,6 +833,7 @@
     micBtn.hidden = false;
     camBtn.hidden = localStream.getVideoTracks().length === 0;
     shareBtn.hidden = false;
+    showFlip();
     send({ type: "join-call" });
     // After a reload you are no longer sharing, even if the saved history says so.
     if (sharers.has(name)) send({ type: "chat", text: `🖥️ ${name} stopped sharing\u2063share:off` });
@@ -846,7 +849,7 @@
     videos.replaceChildren();
     if (notifyServer) send({ type: "leave-call" });
     joinBtn.textContent = "Join call";
-    micBtn.hidden = camBtn.hidden = shareBtn.hidden = true;
+    micBtn.hidden = camBtn.hidden = shareBtn.hidden = flipBtn.hidden = true;
     micBtn.textContent = "Mute";
     camBtn.textContent = "Camera off";
   }
@@ -885,6 +888,48 @@
     : toggle(localStream?.getAudioTracks()[0], micBtn, "Mute", "Unmute"));
   camBtn.onclick = () => (mod.hide.has(name) ? (notice.textContent = "The moderator turned off your video.")
     : toggle(localStream?.getVideoTracks()[0], camBtn, "Camera off", "Camera on"));
+
+  // ---- flip camera (kanban #85): front <-> rear. The new video track is swapped into every connection's camera sender
+  // with replaceTrack (no renegotiation); the screen slot (screenTx) is left alone. Last choice is remembered. ----
+  const flipBtn = $("flipBtn");
+  let facing = localStorage.getItem("facing") === "environment" ? "environment" : "user";
+  async function showFlip() {
+    const cams = (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter((d) => d.kind === "videoinput");
+    flipBtn.hidden = !inCall || !localStream?.getVideoTracks().length || !(cams.length > 1 || navigator.maxTouchPoints > 0);
+  }
+  async function flipCamera() {
+    const old = localStream?.getVideoTracks()[0];
+    if (!old || flipBtn.disabled) return;
+    flipBtn.disabled = true;
+    const want = facing === "user" ? "environment" : "user", oldId = old.getSettings().deviceId;
+    const get = (v) => navigator.mediaDevices.getUserMedia({ video: v }).then((s) => s.getVideoTracks()[0]);
+    let track = null;
+    try {
+      try { track = await get({ facingMode: { exact: want } }); }
+      catch { old.stop(); track = await get({ facingMode: { exact: want } }); } // some phones can't open two cameras at once
+    } catch {
+      // facingMode not supported (desktop): cycle to the next camera instead
+      const cams = (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter((d) => d.kind === "videoinput");
+      const next = cams[(cams.findIndex((d) => d.deviceId === oldId) + 1) % cams.length];
+      try { if (next) track = await get({ deviceId: { exact: next.deviceId } }); } catch {}
+      if (!track && old.readyState === "ended") try { track = await get({ facingMode: facing }); } catch {}
+    }
+    flipBtn.disabled = false;
+    if (!track || !inCall || localStream?.getVideoTracks()[0] !== old) { track?.stop(); if (!track) notice.textContent = "Couldn't switch the camera."; return; }
+    track.enabled = old.enabled; // keeps "Camera off" and the moderator's hide
+    for (const p of peers.values()) {
+      const snd = p.pc.getSenders().find((x) => x !== p.screenTx?.sender && x.track === old);
+      snd?.replaceTrack(track).catch(() => {});
+    }
+    localStream.removeTrack(old);
+    localStream.addTrack(track);
+    old.stop();
+    facing = track.getSettings().facingMode || want;
+    localStorage.setItem("facing", facing);
+    document.querySelector("#videos .tile.self:not(.sharing)")?.classList.toggle("rear", facing === "environment");
+    lastCam = null; camChanged(); // resend {t:"cam"} so peers stay in sync
+  }
+  flipBtn.onclick = flipCamera;
 
   // ---- server connection ----
   function connect() {
@@ -1561,7 +1606,7 @@
       const src = t.querySelector("video").srcObject, label = (t === pinTile || t === myPin ? "📌 " : "") + t.querySelector(".label").textContent;
       if (v.srcObject !== src) { v.srcObject = src; v.play().catch(() => {}); }
       if (tag.textContent !== label) tag.textContent = label;
-      v.style.transform = t.classList.contains("self") && !t.classList.contains("sharing") ? "scaleX(-1)" : "";
+      v.style.transform = t.classList.contains("self") && !t.classList.contains("sharing") && !t.classList.contains("rear") ? "scaleX(-1)" : "";
       slot.classList.toggle("modhidden", t.classList.contains("modhidden"));
     });
     layoutSidebar(now);
