@@ -520,5 +520,11 @@
   "title": "Kamera kapatmada cihazın kamera donanımı da kapansın (sadece gizleme olmasın)",
   "by": "Emobile",
   "status": "done"
+ },
+ {
+  "id": 88,
+  "title": "HATA: /mute → /unmute sonrası hâlâ sessiz (v.63)",
+  "by": "Emobile",
+  "status": "doing"
  }
 ]
