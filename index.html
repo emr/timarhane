@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.61">
+<meta name="app-version" content="2026-10-30.62">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -853,13 +853,20 @@
     micBtn.hidden = camBtn.hidden = shareBtn.hidden = flipBtn.hidden = true;
     micBtn.textContent = "Mute";
     camBtn.textContent = "Camera off";
+    userMicOn = userCamOn = true;
   }
 
-  function toggle(track, btn, onText, offText) {
-    if (!track) return;
-    track.enabled = !track.enabled;
-    btn.textContent = track.enabled ? onText : offText;
+  // ---- kanban #86: your own Mute/Camera choice is kept apart from the moderator's /mute and /hide.
+  // A track is on only if you want it on AND the moderator isn't muting/hiding you, so /unhide and /unmute restore it. ----
+  let userMicOn = true, userCamOn = true;
+  function applyAv() {
+    if (!localStream) return;
+    localStream.getAudioTracks().forEach((t) => (t.enabled = userMicOn && !mod.mute.has(name)));
+    localStream.getVideoTracks().forEach((t) => (t.enabled = userCamOn && !mod.hide.has(name)));
+    micBtn.textContent = localStream.getAudioTracks()[0]?.enabled ? "Mute" : "Unmute";
+    camBtn.textContent = camOn() ? "Camera off" : "Camera on";
     camChanged();
+    paintMe();
   }
   // ---- camera off + sharing (kanban #84): peers learn the camera state over the data channel ({t:"cam", on});
   // while someone shares with the camera off (or no camera) their camera tile is hidden so only the screen tile shows. ----
@@ -886,9 +893,9 @@
 
   joinBtn.onclick = () => (inCall ? leaveCall(true) : joinCall());
   micBtn.onclick = () => (mod.mute.has(name) ? (notice.textContent = "The moderator muted you.")
-    : toggle(localStream?.getAudioTracks()[0], micBtn, "Mute", "Unmute"));
+    : ((userMicOn = !userMicOn), applyAv()));
   camBtn.onclick = () => (mod.hide.has(name) ? (notice.textContent = "The moderator turned off your video.")
-    : toggle(localStream?.getVideoTracks()[0], camBtn, "Camera off", "Camera on"));
+    : ((userCamOn = !userCamOn), applyAv()));
 
   // ---- flip camera (kanban #85): front <-> rear. The new video track is swapped into every connection's camera sender
   // with replaceTrack (no renegotiation); the screen slot (screenTx) is left alone. Last choice is remembered. ----
@@ -917,7 +924,7 @@
     }
     flipBtn.disabled = false;
     if (!track || !inCall || localStream?.getVideoTracks()[0] !== old) { track?.stop(); if (!track) notice.textContent = "Couldn't switch the camera."; return; }
-    track.enabled = old.enabled; // keeps "Camera off" and the moderator's hide
+    track.enabled = userCamOn && !mod.hide.has(name); // keeps "Camera off" and the moderator's hide (#86)
     for (const p of peers.values()) {
       const snd = p.pc.getSenders().find((x) => x !== p.screenTx?.sender && x.track === old);
       snd?.replaceTrack(track).catch(() => {});
@@ -1493,8 +1500,7 @@
       p.tile.classList.toggle("modhidden", mod.hide.has(p.name));
       p.screenTile?.classList.toggle("modhidden", mod.hide.has(p.name));
     }
-    if (mod.mute.has(name)) localStream?.getAudioTracks().forEach((t) => (t.enabled = false));
-    if (mod.hide.has(name)) localStream?.getVideoTracks().forEach((t) => (t.enabled = false));
+    applyAv(); // #86: also re-enables after /unmute and /unhide, unless you turned it off yourself
     camChanged();
     if (mod.kick.has(name) && !kickedOut) {
       kickedOut = true;
