@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.63">
+<meta name="app-version" content="2026-10-30.64">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -1429,6 +1429,7 @@
       v.muted = p ? mod.mute.has(p.name) : v.muted;
       v.play().catch(() => {});
     }
+    for (const p of peers.values()) if (p.video.paused) p.video.play().catch(() => {}); // #88: resume one the browser paused
   });
   function tone(type, f0, f1, start, dur, vol) {
     const a = audio(), o = a.createOscillator(), g = a.createGain(), t = a.currentTime + start;
@@ -1532,10 +1533,23 @@
     if (live) enforceMod();
     return true;
   }
+  // kanban #88: /unmute arrives from the WebSocket, outside a tap. Mobile Safari pauses a video unmuted outside a tap,
+  // so the person stayed silent. Retry play(); if refused, play muted and let the next tap turn the sound on.
+  // A video still waiting for its first tap (autoMuted) stays muted until that tap.
+  function unmuteVideo(p) {
+    const v = p.video, m = mod.mute.has(p.name);
+    if (v.dataset.autoMuted || v.muted === m) return;
+    v.muted = m;
+    if (!m) v.play().catch(() => {
+      v.muted = true; v.dataset.autoMuted = "1"; v.play().catch(() => {});
+      const n = document.createElement("div"); n.className = "sndnote"; n.textContent = `🔇 tap the page once to hear ${p.name}`;
+      document.body.append(n); setTimeout(() => n.remove(), 4000);
+    });
+  }
   function enforceMod() {
     for (const [id, p] of peers) {
       if (mod.kick.has(p.name)) { removePeer(id); continue; }
-      p.video.muted = mod.mute.has(p.name);
+      unmuteVideo(p);
       p.tile.classList.toggle("modhidden", mod.hide.has(p.name));
       p.screenTile?.classList.toggle("modhidden", mod.hide.has(p.name));
     }
