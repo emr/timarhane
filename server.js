@@ -1,6 +1,8 @@
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 
 const PORT = Number(process.env.PORT) || 8080;
@@ -30,8 +32,42 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { "content-type": "text/plain" });
     return res.end("ok");
   }
+  if (req.method === "GET" && req.url.startsWith("/games/")) return serveGame(req, res);
   res.writeHead(404).end("not found");
 });
+
+// Static files for the 🕹️ Arcade (kanban #79): only from ./games, no directory listings.
+const GAMES_DIR = fileURLToPath(new URL("./games/", import.meta.url));
+const GAME_TYPES = {
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+  ".json": "application/json", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
+  ".svg": "image/svg+xml", ".ogg": "audio/ogg", ".mp3": "audio/mpeg", ".wav": "audio/wav",
+  ".woff": "font/woff", ".ttf": "font/ttf", ".eot": "application/vnd.ms-fontobject",
+  ".txt": "text/plain; charset=utf-8", ".md": "text/plain; charset=utf-8", ".glsl": "text/plain; charset=utf-8",
+  ".vert": "text/plain; charset=utf-8", ".frag": "text/plain; charset=utf-8", "": "text/plain; charset=utf-8",
+};
+async function serveGame(req, res) {
+  const deny = (code) => res.writeHead(code, { "content-type": "text/plain" }).end(code === 403 ? "forbidden" : "not found");
+  let rel;
+  try { rel = decodeURIComponent(req.url.split("?")[0].slice("/games/".length)); } catch { return deny(403); }
+  if (!rel || rel.includes("\0") || rel.includes("\\") || rel.split("/").some((s) => s === ".." || s === ".") || path.isAbsolute(rel)) return deny(403);
+  const file = path.resolve(GAMES_DIR, rel);
+  if (!file.startsWith(GAMES_DIR)) return deny(403);
+  const type = GAME_TYPES[path.extname(file).toLowerCase()];
+  if (!type) return deny(404);
+  let body;
+  try { body = await readFile(file); } catch { return deny(404); } // directories fail with EISDIR -> 404
+  res.writeHead(200, {
+    "content-type": type,
+    "x-content-type-options": "nosniff",
+    // The game runs in a sandboxed iframe with an opaque ("null") origin, so its XHR/texture loads are cross-origin.
+    "access-control-allow-origin": "*",
+    // Keep third-party pages sandboxed even when opened directly in a tab (no access to the chat's storage).
+    "content-security-policy": "sandbox allow-scripts allow-pointer-lock",
+    "cache-control": "public, max-age=3600",
+  });
+  res.end(body);
+}
 
 // WebRTC offers/answers are several KB each, so allow more than chat alone needs.
 const wss = new WebSocketServer({ server, path: "/ws", maxPayload: 64 * 1024 });

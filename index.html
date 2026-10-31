@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.59">
+<meta name="app-version" content="2026-10-30.60">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -288,6 +288,24 @@
   #exNote { color: var(--muted); font-size: 12px; margin-top: .7rem; }
   #exMeBal, #exCoins { cursor: pointer; }
   /* ---- end Exchange CSS ---- */
+  /* ---- Arcade (kanban #79): CSS ---- */
+  #arcPanel { position: fixed; inset: 0; z-index: 45; background: var(--overlay); display: flex; align-items: center; justify-content: center; }
+  #arcPanel[hidden], #arcBox [hidden] { display: none !important; }
+  #arcBox { background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 14px; padding: .8rem 1rem; width: min(1200px, 96vw); height: 92vh; display: flex; flex-direction: column; gap: .6rem; box-shadow: 0 10px 40px rgba(0,0,0,.5); box-sizing: border-box; }
+  #arcBox:fullscreen { width: 100vw; height: 100vh; border-radius: 0; border: 0; padding: .4rem; }
+  #arcBox .arcHead { display: flex; align-items: center; gap: .5rem; }
+  #arcBox .arcHead h3 { margin: 0; flex: 1; }
+  #arcBox .arcHead button { width: auto; }
+  #arcList { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: .8rem; align-content: start; flex: 1; overflow: auto; }
+  #arcList .arcCard { border: 1px solid var(--border); border-radius: 12px; padding: .8rem; display: flex; flex-direction: column; gap: .4rem; }
+  #arcList .arcCard b { font-size: 18px; }
+  #arcList .arcCard small { color: var(--muted); }
+  #arcStage { flex: 1; min-height: 0; display: flex; }
+  #arcStage[hidden] { display: none; }
+  #arcStage iframe { flex: 1; width: 100%; height: 100%; border: 0; border-radius: 8px; background: #000; }
+  #arcCredit { font-size: 12px; color: var(--muted); }
+  #arcCredit a { color: inherit; }
+  /* ---- end Arcade CSS ---- */
 </style>
 <!-- ===== MSN theme + theme picker (kanban #57): CSS. The JS block is at the end of <body>. ===== -->
 <script>try { const t = localStorage.getItem("uiTheme"); if (t === "msn" || t === "msn-dark") document.documentElement.classList.add("msn"); if (t === "msn-dark") document.documentElement.classList.add("msn-dark"); } catch {} /* before first paint: no flash */ /* update-check v2 */</script>
@@ -575,7 +593,7 @@
 {"id": 76, "title": "metin taşlarının bir çok farklı çeşidi olsun. kesince kişilere özel ürünler çıksın envanterlere dağıtılsın", "by": "emo", "status": "done"},
 {"id": 77, "title": "HATA: pano sayfa yenilenmeden yenilenmiyor, bağlantı kesilmeden yenilenmeli", "by": "emo", "status": "done"},
 {"id": 78, "title": "add browser playable aaa games → split into #79–#83", "by": "emo", "status": "done"},
-{"id": 79, "title": "🏎️ HexGL: futuristic 3D racing (WebGL) in an Arcade popup", "by": "emo", "status": "doing"},
+{"id": 79, "title": "🏎️ HexGL: futuristic 3D racing (WebGL) in an Arcade popup", "by": "emo", "status": "done"},
 {"id": 80, "title": "👹 Freedoom: Doom-engine FPS in the browser (WebAssembly, free game data)", "by": "emo", "status": "todo"},
 {"id": 81, "title": "🚂 OpenTTD: transport tycoon in the browser (WebAssembly)", "by": "emo", "status": "todo"},
 {"id": 82, "title": "🗡️ BrowserQuest: Mozilla's multiplayer browser RPG", "by": "emo", "status": "todo"},
@@ -3079,6 +3097,58 @@
   addEventListener("DOMContentLoaded", () => $("meCoins").after(meBank)); // right after the wallet, before WST and ⚙️
   addEventListener("storage", (e) => { if (e.key === "bank" || e.key === "bankTerms") paintBank(); });
   bankTick(); setInterval(bankTick, 5000);
+  // ---- Arcade (kanban #79): JS ----
+  // 🕹️ Arcade: third-party browser games vendored under games/ and served by server.js at /games/<path>.
+  // Each game runs in <iframe sandbox="allow-scripts allow-pointer-lock"> WITHOUT allow-same-origin: the game gets an
+  // opaque origin, so it can't read this page's localStorage, cookies or DOM. Closing the popup removes the iframe.
+  {
+    const arcGames = [{
+      id: "hexgl", icon: "🏎️", name: "HexGL", src: "/games/hexgl/index.html",
+      desc: "Futuristic WebGL racer by Thibaut Despoulain. ↑ accelerate, ← → steer, A / D air brakes. Tip: go fullscreen before you press Start.",
+      credit: 'HexGL © Thibaut Despoulain (BKcore), <a href="https://github.com/BKcore/HexGL" target="_blank" rel="noopener">source</a>. ' +
+        'Code and assets <a href="/games/hexgl/LICENSE" target="_blank" rel="noopener">MIT</a>, except the game logic (bkcore/hexgl) under ' +
+        '<a href="https://creativecommons.org/licenses/by-nc/3.0/" target="_blank" rel="noopener">CC BY-NC 3.0</a>; ' +
+        '<a href="/games/hexgl/audio/LICENSE" target="_blank" rel="noopener">sounds</a> CC BY 3.0 / public domain. ' +
+        'Ship model by Charnel, track texture by Nobiax. <a href="/games/hexgl/VENDORED.txt" target="_blank" rel="noopener">Details</a>. Non-commercial use only.',
+    }];
+    const arcPanel = Object.assign(document.createElement("div"), { id: "arcPanel", hidden: true });
+    arcPanel.innerHTML = `<div id="arcBox" role="dialog" aria-label="Arcade">
+      <div class="arcHead"><h3>🕹️ Arcade</h3><button type="button" id="arcBack" hidden>◀ All games</button><button type="button" id="arcFull" title="Fullscreen">⛶ Fullscreen</button><button type="button" id="arcClose" title="Close">✖</button></div>
+      <div id="arcList"></div><div id="arcStage" hidden></div><div id="arcCredit"></div></div>`;
+    document.body.append(arcPanel);
+    const arcEl = (id) => document.getElementById(id);
+    const arcBtn = Object.assign(document.createElement("button"), { type: "button", id: "arcBtn", textContent: "🕹️ Arcade", title: "Browser games (open source)" });
+    arcEl("gameBtn").after(arcBtn);
+    arcEl("arcList").innerHTML = arcGames.map((g) => `<div class="arcCard"><b>${g.icon} ${g.name}</b><small>${g.desc}</small>` +
+      `<button type="button" data-arc="${g.id}">▶ Play</button></div>`).join("");
+    arcEl("arcCredit").innerHTML = arcGames.map((g) => g.credit).join("<br>");
+    const arcStop = () => { arcEl("arcStage").replaceChildren(); arcEl("arcStage").hidden = true; arcEl("arcList").hidden = false; arcEl("arcBack").hidden = true; };
+    const arcPlay = (g) => {
+      const f = document.createElement("iframe");
+      f.setAttribute("sandbox", "allow-scripts allow-pointer-lock"); // no allow-same-origin on purpose
+      f.setAttribute("allow", "autoplay; gamepad");
+      f.title = g.name; f.src = g.src;
+      f.onload = () => f.focus(); // keyboard goes to the game
+      arcEl("arcStage").replaceChildren(f);
+      arcEl("arcStage").hidden = false; arcEl("arcList").hidden = true; arcEl("arcBack").hidden = false;
+    };
+    const arcClose = () => {
+      arcStop(); arcPanel.hidden = true;
+      if (document.fullscreenElement === arcEl("arcBox")) document.exitFullscreen().catch(() => {});
+    };
+    arcBtn.onclick = () => { if (arcPanel.hidden) arcPanel.hidden = false; else arcClose(); };
+    arcEl("arcList").addEventListener("click", (e) => { const g = arcGames.find((x) => x.id === e.target.dataset?.arc); if (g) arcPlay(g); });
+    arcEl("arcBack").onclick = arcStop;
+    arcEl("arcClose").onclick = arcClose;
+    arcEl("arcFull").onclick = () => {
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      else arcEl("arcBox").requestFullscreen?.().catch(() => {});
+      arcEl("arcStage").querySelector("iframe")?.focus();
+    };
+    arcPanel.addEventListener("click", (e) => { if (e.target === arcPanel) arcClose(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !arcPanel.hidden && !document.fullscreenElement) arcClose(); });
+  }
+  // ---- end Arcade JS ----
 </script>
 <!-- ===== MSN theme + theme picker (kanban #57): JS. Choice per browser in localStorage "uiTheme" ("default" | "msn"). ===== -->
 <script>

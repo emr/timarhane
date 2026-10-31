@@ -1,0 +1,23 @@
+HexGL by Thibaut Despoulain (BKcore) - https://github.com/BKcore/HexGL
+Vendored from commit 6addc95a2fce3bf05f4d751823cc054c61a16d68 (2021-03-21) for private, non-commercial use.
+
+Licenses (see LICENSE, README.md, audio/LICENSE and the header of each file):
+- Default: MIT License (LICENSE). README: "Unless specified in the file, HexGL's code and
+  resources are now licensed under the MIT License."
+- bkcore/hexgl/*.js and bkcore/hexgl/tracks/Cityscape.js (the game logic) carry their own header:
+  Creative Commons Attribution-NonCommercial 3.0 Unported (https://creativecommons.org/licenses/by-nc/3.0/).
+  Non-commercial use only, with attribution.
+- audio/: CC BY 3.0 (boost.ogg, wind.ogg, destroyed.ogg) and public domain (crash.ogg, bg.ogg); see audio/LICENSE.
+- libs/DAT.GUI.min.js: Apache 2.0 (Google Data Arts Team). libs/ShaderExtras.js: partly CC BY 3.0.
+  libs/Three.dev.js: three.js (MIT). libs/leap-0.4.1.min.js: LeapJS.
+- The original Bebas Neue webfont (css/BebasNeue-webfont.*) is NOT included: its files carry no
+  licence ("All rights reserved"). See "Changes made here" below.
+- Credits (from the game): HexMKI base model by Charnel, track texture by Nobiax.
+
+Changes made here: index.html - removed the Google Analytics snippet and pointed the favicon
+links at the local favicon.png. Unused files (editor, replays, package.zip, appcache,
+CoffeeScript sources, Three.r53.js) were not copied.
+Font: the Bebas Neue files (css/BebasNeue-webfont.ttf/.woff/.eot/.svg) were left out (no licence).
+css/fonts.css no longer has the @font-face rule (so nothing requests the missing files), and the
+menu text (css/multi.css) and the HUD (bkcore/hexgl/HexGL.js, initHUD font) use "Arial Narrow", Arial, sans-serif instead.
+No other changes.
