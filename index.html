@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.62">
+<meta name="app-version" content="2026-10-30.63">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -42,6 +42,9 @@
   #stage .label { position: absolute; left: .5rem; bottom: .5rem; color: #fff; background: rgba(0, 0, 0, .55); padding: .1rem .45rem; border-radius: 4px; font-size: 13px; }
   .tile.speaking { outline: 3px solid var(--ok); outline-offset: -3px; }
   .tile.camhide { display: none; } /* camera off while sharing: only the screen tile shows (kanban #84) */
+  .tile.camoff video, #stage .slot.camoff video { visibility: hidden; } /* camera off placeholder (kanban #87) */
+  .tile.camoff { min-width: 8rem; }
+  .tile.camoff::after, #stage .slot.camoff::after { content: "\1F6AB\1F4F7\A" attr(data-name); white-space: pre; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; color: #fff; font-size: 14px; pointer-events: none; }
   #videos:empty { display: none; }
   .tile { position: relative; background: var(--stagebg); border-radius: 8px; overflow: hidden; flex-shrink: 0; height: 100%; }
   .tile video { width: auto; height: 100%; display: block; } /* each video keeps its own shape, nothing cropped */
@@ -668,6 +671,7 @@
     const tag = document.createElement("div");
     tag.className = "label";
     tag.textContent = label;
+    tile.dataset.name = label;
     // 📍 pins this video to your own big view (only on your screen).
     const pinMe = document.createElement("button");
     pinMe.type = "button";
@@ -696,6 +700,11 @@
     peer.netq.innerHTML = "<i></i><i></i><i></i><i></i>";
     tile.append(peer.netq);
     for (const track of localStream.getTracks()) pc.addTrack(track, localStream);
+    if (!localStream.getVideoTracks().length) { // camera off (kanban #87): keep an empty camera slot so turning it on needs no renegotiation
+      const c = document.createElement("canvas"); c.getContext("2d");
+      const t = c.captureStream(0).getVideoTracks()[0];
+      pc.addTrack(t, localStream).replaceTrack(null).catch(() => {}).finally(() => t.stop());
+    }
     pc.ontrack = (e) => {
       if (e.transceiver?.mid != null && e.transceiver.mid === peer.screenMid) { peer.screenTrack = e.track; return syncScreens(); }
       if (video.srcObject !== e.streams[0]) {
@@ -798,6 +807,7 @@
 
   // ---- joining and leaving ----
   async function getMedia() {
+    if (!(userCamOn && !mod.hide.has(name))) return navigator.mediaDevices.getUserMedia({ audio: true }); // camera off (#87): don't open it
     try {
       return await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing }, audio: true });
     } catch {
@@ -819,6 +829,7 @@
       joinBtn.disabled = false;
       return;
     }
+    hasCam = localStream.getVideoTracks().length > 0 || (await navigator.mediaDevices.enumerateDevices().catch(() => [])).some((d) => d.kind === "videoinput");
     if (ws?.readyState !== 1) {
       localStream.getTracks().forEach((t) => t.stop());
       localStream = null;
@@ -833,9 +844,10 @@
     joinBtn.textContent = "Leave call";
     joinBtn.disabled = false;
     micBtn.hidden = false;
-    camBtn.hidden = localStream.getVideoTracks().length === 0;
+    camBtn.hidden = !hasCam;
     shareBtn.hidden = false;
     showFlip();
+    applyAv();
     send({ type: "join-call" });
     // After a reload you are no longer sharing, even if the saved history says so.
     if (sharers.has(name)) send({ type: "chat", text: `🖥️ ${name} stopped sharing\u2063share:off` });
@@ -854,20 +866,44 @@
     micBtn.hidden = camBtn.hidden = shareBtn.hidden = flipBtn.hidden = true;
     micBtn.textContent = "Mute";
     camBtn.textContent = "Camera off";
-    userMicOn = userCamOn = true;
+    userMicOn = true; // your Camera off choice is kept, so rejoining doesn't open the camera (#87)
   }
 
   // ---- kanban #86: your own Mute/Camera choice is kept apart from the moderator's /mute and /hide.
   // A track is on only if you want it on AND the moderator isn't muting/hiding you, so /unhide and /unmute restore it. ----
-  let userMicOn = true, userCamOn = true;
+  // kanban #87: camera off stops the camera track (hardware released, light off) and empties every camera sender;
+  // camera on opens a new track and replaceTracks it in (no renegotiation). The microphone only toggles enabled.
+  let userMicOn = true, userCamOn = true, hasCam = false, camBusy = false;
+  const camSender = (p) => p.pc.getTransceivers().find((t) => t !== p.screenTx && (p.screenMid == null || t.mid !== p.screenMid) && t.receiver.track.kind === "video")?.sender;
   function applyAv() {
     if (!localStream) return;
     localStream.getAudioTracks().forEach((t) => (t.enabled = userMicOn && !mod.mute.has(name)));
-    localStream.getVideoTracks().forEach((t) => (t.enabled = userCamOn && !mod.hide.has(name)));
+    const wantCam = userCamOn && !mod.hide.has(name), v = localStream.getVideoTracks()[0];
+    if (v && !wantCam) {
+      for (const p of peers.values()) camSender(p)?.replaceTrack(null).catch(() => {});
+      localStream.removeTrack(v);
+      v.stop();
+      showFlip();
+    } else if (!v && wantCam && hasCam && !camBusy) camHwOn();
     micBtn.textContent = localStream.getAudioTracks()[0]?.enabled ? "Mute" : "Unmute";
     camBtn.textContent = camOn() ? "Camera off" : "Camera on";
     camChanged();
     paintMe();
+  }
+  async function camHwOn() {
+    camBusy = true;
+    const ls = localStream;
+    let t = null;
+    try { t = (await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing } })).getVideoTracks()[0]; }
+    catch (e) { notice.textContent = `Couldn't turn the camera on: ${e.message}`; userCamOn = false; }
+    camBusy = false;
+    if (t && (localStream !== ls || ls.getVideoTracks().length || !(userCamOn && !mod.hide.has(name)))) { t.stop(); t = null; }
+    if (t) {
+      ls.addTrack(t);
+      for (const p of peers.values()) camSender(p)?.replaceTrack(t).catch(() => {});
+      showFlip();
+    }
+    applyAv();
   }
   // ---- camera off + sharing (kanban #84): peers learn the camera state over the data channel ({t:"cam", on});
   // while someone shares with the camera off (or no camera) their camera tile is hidden so only the screen tile shows. ----
@@ -889,7 +925,8 @@
   function syncCamHide() {
     const self = document.querySelector("#videos .tile.self:not(.sharing)");
     hideCam(self, myScreenTile, screenTrack && !camOn());
-    for (const p of peers.values()) hideCam(p.tile, p.screenTile, !p.camOn);
+    self?.classList.toggle("camoff", !!localStream && !camOn());
+    for (const p of peers.values()) { hideCam(p.tile, p.screenTile, !p.camOn); p.tile.classList.toggle("camoff", !p.camOn); }
   }
 
   joinBtn.onclick = () => (inCall ? leaveCall(true) : joinCall());
@@ -1616,6 +1653,7 @@
       if (tag.textContent !== label) tag.textContent = label;
       v.style.transform = t.classList.contains("self") && !t.classList.contains("sharing") && !t.classList.contains("rear") ? "scaleX(-1)" : "";
       slot.classList.toggle("modhidden", t.classList.contains("modhidden"));
+      slot.classList.toggle("camoff", t.classList.contains("camoff")); slot.dataset.name = t.dataset.name || "";
     });
     layoutSidebar(now);
   }
