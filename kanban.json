@@ -508,5 +508,11 @@
   "title": "Mobilde arka kameraya geçiş (🔄 kamera değiştir butonu)",
   "by": "Emobile",
   "status": "done"
+ },
+ {
+  "id": 86,
+  "title": "HATA: /hide sonrası /unhide kamerayı geri açmıyor (/mute → /unmute mikrofon da)",
+  "by": "Emobile",
+  "status": "doing"
  }
 ]
