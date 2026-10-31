@@ -85,7 +85,22 @@ function leaveCall(ws) {
   sendCounts();
 }
 
+// Keepalive: Cloudflare's tunnel drops WebSockets idle for ~100 s. Ping every 30 s (browsers
+// answer automatically) and terminate sockets that missed the previous pong.
+const PING_MS = Number(process.env.PING_MS) || 30000;
+const pinger = setInterval(() => {
+  for (const c of wss.clients) {
+    if (c.isAlive === false) { c.terminate(); continue; }
+    c.isAlive = false;
+    try { c.ping(); } catch {}
+  }
+}, PING_MS);
+wss.on("close", () => clearInterval(pinger));
+server.on("close", () => clearInterval(pinger));
+
 wss.on("connection", (ws) => {
+  ws.isAlive = true;
+  ws.on("pong", () => { ws.isAlive = true; });
   ws.id = randomUUID();
   ws.name = "anon";
   ws.inCall = false;
