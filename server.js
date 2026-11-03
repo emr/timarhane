@@ -86,11 +86,13 @@ function leaveCall(ws) {
 }
 
 // Keepalive: Cloudflare's tunnel drops WebSockets idle for ~100 s. Ping every 30 s (browsers
-// answer automatically) and terminate sockets that missed the previous pong.
+// answer automatically) and terminate sockets that missed two pongs in a row (one late pong through the tunnel
+// must not kill a live socket and tear down everyone's call; dead sockets are still reaped within ~90 s).
 const PING_MS = Number(process.env.PING_MS) || 30000;
 const pinger = setInterval(() => {
   for (const c of wss.clients) {
-    if (c.isAlive === false) { c.terminate(); continue; }
+    if (c.isAlive === false && ++c.missed >= 2) { console.log(`${new Date().toTimeString().slice(0, 8)} keepalive: terminating ${c.name} (no pong)`); c.terminate(); continue; }
+    if (c.isAlive !== false) c.missed = 0;
     c.isAlive = false;
     try { c.ping(); } catch {}
   }
@@ -142,12 +144,16 @@ wss.on("connection", (ws) => {
         if (!ws.inCall || typeof m.to !== "string") return;
         const target = callMembers().find((c) => c.id === m.to);
         if (target) send(target, { type: "signal", from: ws.id, name: ws.name, data: m.data });
+        // Diagnostics: offers/answers and the candidate types each side sends (host / srflx / relay).
+        const kind = m.data?.sdp?.type || / typ (\w+)/.exec(m.data?.candidate?.candidate || "")?.[1] || (m.data?.candidate ? "end" : "other");
+        console.log(`${new Date().toTimeString().slice(0, 8)} signal ${ws.name} -> ${target?.name ?? "?"} ${kind}`);
         break;
       }
     }
   });
 
-  ws.on("close", () => {
+  ws.on("close", (code) => {
+    console.log(`${new Date().toTimeString().slice(0, 8)} close ${ws.name} code ${code}`);
     leaveCall(ws);
     broadcast({ type: "sys", text: `${ws.name} left` });
     sendCounts();
