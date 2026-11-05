@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.87">
+<meta name="app-version" content="2026-10-30.88">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tımarhane</title>
 <style>
@@ -762,7 +762,7 @@
 </div>
 <div id="chatcol">
 <div id="log"></div>
-<form id="f"><input id="t" autocomplete="off" placeholder="Say something" autofocus><button>Send</button><button type="button" id="imgBtn" title="Send an image to everyone in the call (or paste one into the message box)">🖼️ Image</button><div class="row2"><button type="button" id="giftBtn">🎁 Gift</button><button type="button" id="sfxBtn">🔊 Sound</button><button type="button" id="jukeBtn" title="Play a YouTube song for everyone (5 coins)">🎵 Jukebox</button><button type="button" id="jamBtn" title="Make music together">🎹 Jam</button><button type="button" id="nudgeBtn" title="Shake everyone's screen (like MSN)">📳 Nudge</button><button type="button" id="marketBtn">🛒 Market</button><button type="button" id="invBtn">🎒 Inventory<span id="invBadge"></span></button><button type="button" id="gameBtn">🎮 Games</button><button type="button" id="bankBtn">🏛️ Bank</button><button type="button" id="mystBtn">🔮 Do not press</button><span id="coins" title="Your coins"></span><input type="file" id="imgFile" accept="image/*" hidden></div></form>
+<form id="f"><input id="t" autocomplete="off" placeholder="Say something" autofocus><button>Send</button><button type="button" id="imgBtn" title="Send an image to everyone in the call (or paste one into the message box)">🖼️ Image</button><div class="row2"><button type="button" id="giftBtn">🎁 Gift</button><button type="button" id="sfxBtn">🔊 Sound</button><button type="button" id="jukeBtn" title="Play a YouTube song for everyone (5 coins)">🎵 Jukebox</button><button type="button" id="jamBtn" title="Make music together">🎹 Jam</button><button type="button" id="nudgeBtn" title="Shake everyone's screen (like MSN)">📳 Nudge</button><button type="button" id="marketBtn">🛒 Market</button><button type="button" id="invBtn">🎒 Inventory<span id="invBadge"></span></button><button type="button" id="gameBtn">🎰 Casino</button><button type="button" id="bankBtn">🏛️ Bank</button><button type="button" id="mystBtn">🔮 Do not press</button><span id="coins" title="Your coins"></span><input type="file" id="imgFile" accept="image/*" hidden></div></form>
 <div id="sfxPanel" hidden></div>
 <div id="jukePanel" hidden><input id="jukeUrl" autocomplete="off" placeholder="Paste a YouTube link"><button type="button" id="jukePlay">🎵 Play · 5 🪙</button></div>
 <div id="marketPanel" hidden>
@@ -783,8 +783,8 @@
   </div>
 </div>
 <div id="gamePanel" hidden>
-  <div id="gameBox" role="dialog" aria-label="Games">
-    <div class="mhead"><h3>🎮 Games</h3><span id="gCoins"></span><button type="button" id="gameClose" title="Close">✖</button></div>
+  <div id="gameBox" role="dialog" aria-label="Casino">
+    <div class="mhead"><h3>🎰 Casino</h3><span id="gCoins"></span><button type="button" id="gameClose" title="Close">✖</button></div>
     <h4>Bet: <button type="button" class="gbet on" data-cost="10">10</button><button type="button" class="gbet" data-cost="50">50</button><button type="button" class="gbet" data-cost="100">100</button></h4>
     <div class="mgrid" id="gameList"></div>
   </div>
@@ -949,6 +949,41 @@
   const $ = (id) => document.getElementById(id);
   const log = $("log"), statusEl = $("status"), videos = $("videos"), notice = $("notice");
   const joinBtn = $("join"), micBtn = $("mic"), camBtn = $("cam");
+  // ---- kanban #121: a small version label, and a "What's new" note once after reloading onto a newer version than this browser last saw.
+  // A browser that has a saved name but no seenVersion was here before this feature, so it gets the note too; only a truly new browser sees nothing.
+  const WHATS_NEW = [ // newest first; the text is content, so it stays in Turkish like the chat announcements
+    { v: "2026-10-30.88", text: "🎰 Oyunlar bölümünün adı artık Casino, çünkü oradaki her şey kumar. 📞 Ses efektlerine çevirmeli bağlantı sesi geldi. Köşedeki küçük sürüm numarası ve bu not da yeni." },
+    { v: "2026-10-30.87", text: "🎲 Casino sonuçlarını artık sunucu belirliyor: slot, yazı-tura, zar, blackjack, Jackpot ve el koyma oylamaları." },
+    { v: "2026-10-30.86", text: "🤝 Borç: Bank panelinden online birinden coin iste. Kim kime borçlu, herkes görsün." },
+    { v: "2026-10-30.83", text: "🏛️ Coinler, eşyalar ve banka artık sunucuda. Kendine para basma devri kapandı." },
+    { v: "2026-10-30.81", text: "🃏 Blackjack yenilendi: gerçek kartlar, keçe masa, görünen deste ve krupiyenin eli." },
+    { v: "2026-10-30.79", text: "📻 Radyo: tarayıcında düşük seste çalan arka plan müziği, türünü seçebilir ya da kapatabilirsin." },
+    { v: "2026-10-30.76", text: "🤼 Wobble Brawl: Arcade'de çok oyunculu, kendi çöp adam dövüşümüz." },
+    { v: "2026-10-30.65", text: "🎛️ Cihaz seçici: aramada mikrofon, kamera ve hoparlörünü seç." },
+  ];
+  {
+    const cur = document.querySelector('meta[name="app-version"]').content, stored = localStorage.getItem("seenVersion");
+    const seen = stored ?? (localStorage.getItem("name") !== null ? "" : null), newer = (a, b) => a.localeCompare(b, "en", { numeric: true }) > 0;
+    localStorage.setItem("seenVersion", cur);
+    const label = document.createElement("small");
+    label.id = "appVer"; label.textContent = "v" + cur.split(".").pop(); label.title = "Version " + cur;
+    label.style.cssText = "position:fixed;right:6px;bottom:1px;z-index:5;font:10px/1.2 system-ui,sans-serif;opacity:.55;pointer-events:none";
+    document.body.append(label);
+    const items = seen === null || !newer(cur, seen) ? [] : WHATS_NEW.filter((e) => newer(e.v, seen) && !newer(e.v, cur));
+    if (items.length) {
+      const box = document.createElement("div");
+      box.id = "whatsNew"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", "What's new");
+      box.style.cssText = "position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:99998;box-sizing:border-box;width:min(460px,94vw);max-height:70vh;overflow:auto;padding:.7rem .9rem;background:var(--bg);color:var(--fg);border:1px solid var(--border);border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.35)";
+      const head = document.createElement("div"), title = document.createElement("b"), close = document.createElement("button"), list = document.createElement("ul");
+      head.style.cssText = "display:flex;align-items:center;gap:.6rem";
+      title.textContent = "What's new"; title.style.flex = "1";
+      close.type = "button"; close.textContent = "✖"; close.title = "Close"; close.onclick = () => box.remove();
+      list.style.cssText = "margin:.5rem 0 0;padding-left:1.1rem";
+      list.append(...items.map((e) => { const li = document.createElement("li"); li.textContent = e.text; li.style.marginBottom = ".3rem"; return li; }));
+      head.append(title, close); box.append(head, list);
+      document.body.append(box);
+    }
+  }
   // The name is remembered in this browser, so people aren't asked again.
   let name = localStorage.getItem("name") || (prompt("Your name?") || "anon").trim().slice(0, 24) || "anon";
   localStorage.setItem("name", name);
@@ -1827,7 +1862,7 @@
     coins -= n; paintCoins(); return true;
   }
   function gamesOn(n = 0) { // games run on the server (kanban #123): an older server just can't start one, and nothing is charged
-    if (ecoReady && !ecoGames) { alert("Games are paused until the server is updated. Nothing is lost."); return false; }
+    if (ecoReady && !ecoGames) { alert("The Casino is paused until the server is updated. Nothing is lost."); return false; }
     if (!ecoReady) { alert("Coins aren't available right now: not connected, or the server needs an update."); return false; }
     if (coins < n) { alert(`Not enough coins (${coins}).`); return false; }
     return true;
@@ -2190,6 +2225,23 @@
     boing: { emoji: "🤸", name: "Boing", play() { tone("triangle", 250, 900, 0, 0.12, 0.4); tone("triangle", 900, 180, 0.12, 0.45, 0.35); } },
     applause: { emoji: "👏", name: "Applause", play() { for (let i = 0; i < 45; i++) noise(Math.random() * 1.6, 0.05 + Math.random() * 0.05, 0.25, 1500 + Math.random() * 2000, "bandpass"); } },
     crickets: { emoji: "🦗", name: "Crickets", play() { for (let k = 0; k < 3; k++) for (let i = 0; i < 4; i++) tone("sine", 4400, 0, k * 0.7 + i * 0.045, 0.03, 0.08); } },
+    dialup: { emoji: "📞", name: "Dial-up", play() { // kanban #120: about 6 s of dial tone, keypad, answer tone, handshake squeals and static
+      const hold = (type, f0, f1, s, d, v) => { // like tone(), but stays at full volume instead of decaying
+        const a = audio(), o = a.createOscillator(), g = a.createGain(), t = a.currentTime + s;
+        o.type = type;
+        o.frequency.setValueAtTime(f0, t);
+        if (f1) o.frequency.linearRampToValueAtTime(f1, t + d);
+        g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 0.008); g.gain.setValueAtTime(v, t + d - 0.008); g.gain.linearRampToValueAtTime(0, t + d);
+        o.connect(g).connect(a.destination);
+        o.start(t); o.stop(t + d + 0.02);
+      };
+      hold("sine", 350, 0, 0, 0.7, 0.07); hold("sine", 440, 0, 0, 0.7, 0.07);
+      [[852, 1336], [697, 1209], [770, 1477], [941, 1336], [697, 1336], [852, 1209], [770, 1336], [941, 1477]].forEach(([lo, hi], i) => { const s = 0.85 + i * 0.14; hold("sine", lo, 0, s, 0.09, 0.08); hold("sine", hi, 0, s, 0.09, 0.08); });
+      hold("sine", 2100, 0, 2.15, 0.8, 0.06);
+      for (let i = 0; i < 12; i++) hold("square", i % 2 ? 2400 : 1200, 0, 2.95 + i * 0.05, 0.05, 0.025);
+      for (let i = 0; i < 6; i++) { const s = 3.55 + i * 0.25; hold("sawtooth", 900 + i * 300, 2900 - i * 150, s, 0.22, 0.025); hold("square", 1800 + (i % 3) * 400, 0, s + 0.04, 0.14, 0.015); }
+      noise(3.4, 2.4, 0.09, 1500);
+    } },
   };
   const SFX_RE = /\u2063sfx:(\w+)$/, lastSound = new Map();
   let sfxMuted = localStorage.getItem("sfxMuted") === "1";
@@ -3271,6 +3323,7 @@
           if (st && st.tagName === "STYLE" && st.textContent !== css) st.textContent = css;
         }
         appVersion = v;
+        $("appVer").textContent = "v" + v.split(".").pop();
         $("updBanner")?.remove();
       } else if (!$("updBanner")) {
         const b = document.createElement("div");

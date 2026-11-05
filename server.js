@@ -454,7 +454,7 @@ function jpAction(ws, w, r, m, now) {
     if (jpRound || now < jpSpinUntil) return refuse(ws);
     jpRound = { id: now, host: ws.name, end: now + JP_MS, deps: [] };
     later(JP_MS, jpDraw);
-    gameLine(ws.name, `💰 ${ws.name} started a Jackpot round! Join within 30 s: 🎮 Games → 💰 Jackpot​`);
+    gameLine(ws.name, `💰 ${ws.name} started a Jackpot round! Join within 30 s: 🎰 Casino → 💰 Jackpot​`);
     return broadcast(jpState());
   }
   if (m.k !== "dep") return;
