@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.78">
+<meta name="app-version" content="2026-10-30.79">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tımarhane</title>
 <style>
@@ -78,6 +78,9 @@
   @keyframes rise { to { transform: translateY(-110vh) rotate(25deg); opacity: 0; } }
   #sfxPanel { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; }
   #sfxPanel[hidden] { display: none; }
+  #radioBox { flex-basis: 100%; display: flex; align-items: center; gap: .25rem; min-width: 0; }
+  #radioName { min-width: 4.8em; text-align: center; font-size: 12px; white-space: nowrap; }
+  #radioVol { width: 64px; min-width: 0; flex: 0 1 64px; }
   #marketPanel, #econPanel, #gamePanel { position: fixed; inset: 0; z-index: 40; background: var(--overlay); display: flex; align-items: center; justify-content: center; }
   #marketPanel[hidden], #econPanel[hidden], #gamePanel[hidden] { display: none; }
   #invPanel { position: fixed; inset: 0; z-index: 40; background: var(--overlay); display: flex; align-items: center; justify-content: center; } #invPanel[hidden] { display: none; }
@@ -1972,6 +1975,150 @@
     return b;
   }), muteBtn, annBtn);
   $("sfxBtn").onclick = () => { audio(); sfxPanel.hidden = !sfxPanel.hidden; };
+
+  // ---- 📻 radio (kanban #108): quiet generative background music, local to this browser. Its own AudioContext goes only to the speakers:
+  // nothing is sent, and it never joins the mic path. On by default, but silent until the first real click/key, then it fades in slowly.
+  // Faded out while a song, a playing film or the Jam is on, ducked for announcements, lower in a call. Notes are scheduled at most 4 s ahead.
+  const rF = (m) => 440 * 2 ** ((m - 69) / 12), rPick = (a) => a[Math.random() * a.length | 0], rChance = (p) => Math.random() < p;
+  function rTone(s, type, f, t, dur, vol, atk = 0.02, rel = 0.4, vib = 0) {
+    const o = s.ctx.createOscillator(), g = s.ctx.createGain(), end = t + atk + dur + rel;
+    o.type = type; o.frequency.value = f;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + atk); g.gain.setValueAtTime(vol, t + atk + dur); g.gain.linearRampToValueAtTime(0, end);
+    o.connect(g); g.connect(s.in); o.start(t); o.stop(end + 0.02);
+    if (vib) { // slow vibrato, for the ney-like line
+      const l = s.ctx.createOscillator(), d = s.ctx.createGain();
+      l.frequency.value = 4.6; d.gain.setValueAtTime(0, t); d.gain.linearRampToValueAtTime(vib, t + atk + dur * 0.6 + 0.2);
+      l.connect(d); d.connect(o.frequency); l.start(t); l.stop(end + 0.02);
+    }
+  }
+  function rNoise(s, t, vol, freq, rel) { // a soft brush or tick
+    const c = s.ctx;
+    if (!c.rNoiseBuf) { c.rNoiseBuf = c.createBuffer(1, c.sampleRate, c.sampleRate); const d = c.rNoiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+    const n = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    n.buffer = c.rNoiseBuf; f.type = "bandpass"; f.frequency.value = freq; f.Q.value = 0.7;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.01); g.gain.linearRampToValueAtTime(0, t + 0.01 + rel);
+    n.connect(f); f.connect(g); g.connect(s.in); n.start(t, Math.random() * 0.5); n.stop(t + rel + 0.05);
+  }
+  const rChord = (s, type, notes, t, dur, vol, atk, rel, spread = 0) => notes.forEach((m, i) => rTone(s, type, rF(m + s.key), t + i * spread, dur, vol, atk, rel));
+  const rWalk = (s, pool) => { let c; do c = rPick(pool); while (c === s.c); return s.c = c; }; // never the same chord twice, so no fixed loop
+  const R_LOFI = [[50, 57, 60, 65], [52, 55, 59, 62], [53, 57, 60, 64], [45, 55, 60, 64], [43, 53, 59, 62], [48, 55, 59, 64]];
+  const R_JAZZ = [[38, [53, 57, 60, 64]], [43, [53, 57, 59, 64]], [36, [52, 55, 59, 62]], [45, [55, 58, 61, 65]], [41, [52, 57, 60, 67]]];
+  const R_AIR = [[48, 55, 62, 66], [45, 52, 59, 64], [43, 50, 57, 66], [40, 47, 55, 62], [50, 57, 64, 69]];
+  const R_MAKAM = [[0, 113, 384, 498, 702, 792, 1018, 1200], [0, 150, 294, 498, 702, 792, 996, 1200]]; // Hicaz and Uşşak flavoured, in cents above the drone
+  const R_TOY = [[60, 64, 67], [57, 60, 64], [53, 57, 60], [55, 59, 62]], R_PENTA = [72, 74, 76, 79, 81, 84];
+  const RADIO = [
+    { name: "Lo-fi", lp: 1700, trim: 0.85, play(s, t, n) {
+      const i = n % 16, b = 0.43, T = t + (n % 2 ? 0.05 : 0);
+      if (n % 64 === 0) { s.beat = n === 0 || rChance(0.75); s.dense = 0.05 + Math.random() * 0.15; if (rChance(0.25)) s.key = rPick([-2, 0, 0, 3]); }
+      if (i === 0) { rChord(s, "triangle", rWalk(s, R_LOFI), t, 2.6, 0.045, 0.08, 1.4, 0.012); rTone(s, "sine", rF(s.c[0] - 12 + s.key), t, 1.1, 0.1, 0.03, 0.5); }
+      if (s.beat) {
+        if (i === 0 || (i === 10 && rChance(0.7))) rTone(s, "sine", 62, t, 0.02, 0.13, 0.012, 0.2);
+        if (i === 4 || i === 12) rNoise(s, t, 0.035, 1300, 0.13);
+        if (i % 2 === 0 && rChance(0.7)) rNoise(s, T, 0.012, 3200, 0.04);
+      }
+      if (rChance(s.dense)) rTone(s, "sine", rF(rPick(s.c) + 12 + s.key), T, 0.2, 0.04, 0.02, 0.5);
+      return b;
+    } },
+    { name: "Ambient", lp: 1100, trim: 0.65, play(s, t) {
+      if (rChance(0.2)) s.key = rPick([-2, 0, 0, 2]);
+      const c = rWalk(s, R_AIR);
+      rChord(s, "sine", c, t, 4, 0.05, 4, 6, 0.4);
+      c.forEach((m) => rTone(s, "triangle", rF(m + s.key) * 1.003, t + 0.6, 3, 0.012, 4, 6));
+      if (rChance(0.5)) rTone(s, "sine", rF(rPick(c) + 24 + s.key), t + 2 + Math.random() * 4, 0.1, 0.012, 0.05, 3.5);
+      return 7 + Math.random() * 4;
+    } },
+    { name: "Soft jazz", lp: 1900, trim: 0.65, play(s, t, n) {
+      const i = n % 4, b = 0.78;
+      if (i === 0) { const c = rWalk(s, R_JAZZ); s.root = c[0]; s.v = c[1]; if (rChance(0.12)) s.key = (s.key + 5 + 6) % 12 - 6; }
+      rTone(s, "sine", rF(s.root + s.key + [0, rPick([2, 3, 4]), 7, rPick([-1, 1, 10])][i]), t, 0.42, 0.11, 0.03, 0.25); // walking bass
+      if (rChance(i === 0 ? 0.55 : 0.3)) rChord(s, "triangle", s.v, t + rPick([0, 0.52]), rPick([0.4, 0.9]), 0.03, 0.03, 0.8, 0.01); // comping, never a fixed pattern
+      rNoise(s, t, 0.012, 2600, 0.1); rNoise(s, t + 0.52, 0.007, 2600, 0.06); // brushes
+      return b;
+    } },
+    { name: "Anatolian", lp: 1400, trim: 0.85, play(s, t) {
+      const root = 146.83, cents = (k) => root * 2 ** (R_MAKAM[s.mode][k] / 1200); // an improvising line over a drone; no existing tune
+      if (t >= s.drone) { s.drone = t + 9; rTone(s, "triangle", root / 2, t, 8, 0.06, 3, 4); rTone(s, "sine", root * 0.75, t + 1, 7, 0.03, 3, 4); }
+      if (++s.left > 16 + (s.key & 7)) { s.left = 0; s.key = Math.random() * 8 | 0; if (rChance(0.4)) s.mode ^= 1; s.at = rPick([0, 4]); return 3 + Math.random() * 3; } // breath between phrases
+      if (rChance(0.15)) return rPick([0.6, 1.2]);
+      s.at = Math.max(0, Math.min(7, s.at + rPick([-2, -1, -1, 1, 1, 2])));
+      const d = rPick([0.5, 0.8, 0.8, 1.3, 2.2]);
+      rTone(s, "triangle", cents(s.at), t, d, 0.05, 0.12, 0.5, d > 1 ? 3 : 0);
+      return d + 0.2;
+    } },
+    { name: "Lullaby", lp: 1500, trim: 1.1, play(s, t, n) {
+      const i = n % 8, b = 0.4;
+      if (n % 16 === 0) { rWalk(s, R_TOY); s.arp = rPick([[0, 1, 2, 1], [0, 2, 1, 2], [2, 1, 0, 1]]); if (rChance(0.15)) s.key = rPick([-2, 0, 0, 2]); }
+      if (i % 4 === 0) rTone(s, "triangle", rF(s.c[0] - 12 + s.key), t, 0.5, 0.08, 0.02, 0.35);
+      rTone(s, "square", rF(s.c[s.arp[n % 4]] + s.key), t, 0.1, 0.012, 0.015, 0.25);
+      if (i % 2 === 0 && rChance(0.55)) { s.at = Math.max(0, Math.min(5, s.at + rPick([-1, -1, 1, 1, 2, -2]))); rTone(s, "triangle", rF(R_PENTA[s.at] + s.key), t, 0.35, 0.05, 0.03, 0.6); }
+      return b;
+    } },
+  ];
+  function rChain(ctx) { // limiter, then the master level everything fades on
+    const comp = ctx.createDynamicsCompressor(), master = ctx.createGain();
+    comp.threshold.value = -20; comp.knee.value = 20; comp.ratio.value = 8; comp.attack.value = 0.01; comp.release.value = 0.3;
+    master.gain.value = 0; comp.connect(master); master.connect(ctx.destination);
+    return { comp, master };
+  }
+  function rSession(ctx, out, i) { // one genre playing: a low-passed bus with a very slowly moving cutoff; it crossfades on a dial change
+    const g = RADIO[i], bus = ctx.createGain(), lp = ctx.createBiquadFilter(), lfo = ctx.createOscillator(), d = ctx.createGain(), t = ctx.currentTime;
+    lp.type = "lowpass"; lp.frequency.value = g.lp; lp.Q.value = 0.3;
+    lfo.frequency.value = 0.017; d.gain.value = g.lp * 0.25; lfo.connect(d); d.connect(lp.frequency); lfo.start();
+    bus.gain.setValueAtTime(0, t); bus.gain.linearRampToValueAtTime(g.trim, t + 1.5);
+    bus.connect(lp); lp.connect(out);
+    return { ctx, g, in: bus, n: 0, t: t + 0.05, key: 0, c: null, at: 2, mode: 0, left: 0, drone: 0, beat: true, dense: 0.1,
+      stop() { bus.gain.cancelScheduledValues(ctx.currentTime); bus.gain.setTargetAtTime(0, ctx.currentTime, 0.4); setTimeout(() => { lfo.stop(); lfo.disconnect(); lp.disconnect(); }, 3000); } };
+  }
+  const rPump = (s, until) => { while (s.t < until) s.t += s.g.play(s, s.t, s.n++); };
+  const rStored = Number(localStorage.getItem("radioVol"));
+  let rOn = localStorage.getItem("radioOn") !== "0", rI = Math.max(0, RADIO.findIndex((g) => g.name === localStorage.getItem("radioGenre")));
+  let rVol = localStorage.getItem("radioVol") !== null && rStored >= 0 && rStored <= 100 ? rStored : 40; // slider 0-100; level is its square
+  let rCtx = null, rBus = null, rS = null, rGoal = 0, rIdle = 0, rGest = false, rTimer = 0;
+  const rMusicOn = () => !!juke || !!jamTimer || (!$("cinema").hidden && [1, 3].includes(ytPlayer?.getPlayerState?.()));
+  const rLevel = () => !rOn || sfxMuted || rMusicOn() ? 0 : (rVol / 100) ** 2 * (inCall ? 0.4 : 1) * (annBusy ? 0.1 : 1);
+  function rSync(tc) {
+    const want = rLevel();
+    if (!rCtx) {
+      if (!(navigator.userActivation?.hasBeenActive ?? rGest)) return; // no click yet: no AudioContext, no timer, no sound
+      rTimer ||= setInterval(() => rSync(), 1000);
+      if (!want) return;
+      rCtx = new (window.AudioContext || window.webkitAudioContext)();
+      rBus = rChain(rCtx); rS = rSession(rCtx, rBus.comp, rI);
+      if (!localStorage.getItem("radioToldOn")) { localStorage.setItem("radioToldOn", "1"); jukeToast("📻 Quiet radio on. Turn it off under 🔊 Sound."); }
+    }
+    const now = rCtx.currentTime, p = rBus.master.gain;
+    if (want !== rGoal) { // only ever slow ramps, from wherever the level is now
+      p.cancelScheduledValues(now); p.setValueAtTime(p.value, now);
+      p.setTargetAtTime(want, now, tc || (want > rGoal ? 2 : want ? 0.3 : 0.7));
+      rGoal = want; rIdle = 0;
+    }
+    if (!want) { if (rCtx.state === "running" && ++rIdle > 6) rCtx.suspend().catch(() => {}); return; } // faded out: no scheduling, no CPU
+    if (rCtx.state !== "running") { rCtx.resume().catch(() => {}); return; }
+    if (rS.t < now) rS.t = now + 0.05; // fell behind (a throttled background tab): skip ahead instead of bursting
+    rPump(rS, now + 4);
+  }
+  const radioBox = document.createElement("div");
+  radioBox.id = "radioBox";
+  radioBox.innerHTML = `<button type="button" id="radioOn"></button><button type="button" id="radioPrev" aria-label="Previous genre" title="Previous genre">◀</button><span id="radioName"></span><button type="button" id="radioNext" aria-label="Next genre" title="Next genre">▶</button><input type="range" id="radioVol" min="0" max="100" step="1" aria-label="Radio volume" title="Radio volume">`;
+  sfxPanel.append(radioBox);
+  function rPaint() {
+    $("radioOn").textContent = !rOn ? "📻 Radio off" : sfxMuted ? "📻 Radio muted" : "📻 Radio on";
+    $("radioOn").title = rOn && sfxMuted ? "Silent while Sounds is off" : "Quiet background music, only on this device. It waits while a song, film or Jam plays.";
+    $("radioName").textContent = RADIO[rI].name;
+  }
+  function rTune(d) {
+    rI = (rI + d + RADIO.length) % RADIO.length;
+    localStorage.setItem("radioGenre", RADIO[rI].name); rPaint();
+    if (rS) { rS.stop(); rS = rSession(rCtx, rBus.comp, rI); rSync(); }
+  }
+  $("radioPrev").onclick = () => rTune(-1);
+  $("radioNext").onclick = () => rTune(1);
+  $("radioOn").onclick = () => { rOn = !rOn; localStorage.setItem("radioOn", rOn ? "1" : "0"); rPaint(); };
+  $("radioVol").value = rVol;
+  $("radioVol").oninput = (e) => { rVol = Number(e.target.value); localStorage.setItem("radioVol", rVol); rSync(0.15); };
+  muteBtn.addEventListener("click", rPaint);
+  rPaint();
+  for (const ev of ["pointerdown", "keydown", "click"]) document.addEventListener(ev, (e) => { rGest ||= e.isTrusted; rSync(); });
 
   // ---- moderation, open to everyone on purpose: chat messages like "/mute hasan" are commands
   // from anyone, and every browser applies them itself.
