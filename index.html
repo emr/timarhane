@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.67">
+<meta name="app-version" content="2026-10-30.68">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -23,6 +23,7 @@
   #status { font-size: 13px; color: var(--muted); margin-bottom: .5rem; }
   #controls { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin-bottom: .75rem; }
   #notice { color: var(--warn); font-size: 13px; }
+  #listenBar { background: #b3261e; color: #fff; border-radius: 4px; padding: .2rem .6rem; margin-bottom: .5rem; font-size: 13px; }
   #devPick:not([hidden]) { display: flex; gap: .5rem; flex-wrap: wrap; } #devPick label[hidden] { display: none; } #devPick select { max-width: 11rem; padding: .3rem; }
   #strip { display: flex; gap: .5rem; align-items: center; }
   #videos { flex: 1; min-width: 0; height: 140px; display: flex; gap: .5rem; overflow: hidden; }
@@ -500,6 +501,7 @@
   <button id="cam" hidden>Camera off</button>
   <button id="flipBtn" hidden title="Switch between front and rear camera">🔄 Flip camera</button>
   <button id="shareBtn" hidden>🖥️ Share screen</button>
+  <button id="listenBtn" hidden type="button" title="Off unless you turn it on. Listens to your own mic for feature requests and posts those sentences to the chat.">🎙️ Listen</button>
   <button id="devBtn" hidden type="button" title="Choose microphone, camera and speaker">🎛️ Devices</button>
   <span id="devPick" hidden><label title="Microphone">🎤 <select id="dev-audioinput"></select></label><label title="Camera">📷 <select id="dev-videoinput"></select></label><label title="Speaker">🔊 <select id="dev-audiooutput"></select></label></span>
   <button id="theme" type="button">Light mode</button>
@@ -507,6 +509,7 @@
   <button id="viewBtn" type="button" title="Switch between grid and speaker view (only on your screen)"></button>
   <span id="notice"></span>
 </div>
+<div id="listenBar" hidden></div>
 <div id="main">
 <div id="vidcol">
 <div id="stage" hidden>
@@ -906,6 +909,7 @@
     shareBtn.hidden = false;
     showFlip();
     devBtn.hidden = false;
+    listenBtn.hidden = false;
     fillDevs();
     applyAv();
     send({ type: "join-call" });
@@ -916,6 +920,8 @@
   function leaveCall(notifyServer) {
     if (!inCall) return;
     if (screenTrack) stopShare();
+    if (listenOn) { listenSet(false); notice.textContent = "Listening turned off because you left the call."; }
+    listenBtn.hidden = true;
     inCall = false;
     for (const id of [...peers.keys()]) removePeer(id);
     localStream.getTracks().forEach((t) => t.stop());
@@ -949,7 +955,73 @@
     camBtn.textContent = camOn() ? "Camera off" : "Camera on";
     camChanged();
     paintMe();
+    listenSync();
   }
+  // ---- passive listening (kanban #95): opt-in per person, off after every reload (never saved), only while in the call.
+  // Browser speech recognition (tr-TR) on this person's own mic. Final sentences go through a keyword filter here in the page:
+  // a match is posted as the person's own visible chat line ("🎙️ text⁣voice"), everything else is dropped on the spot.
+  // Others learn who is listening only from live "⁣listen:on/off" markers (never from history) and on that person's "left". ----
+  const LISTEN_RE = /⁣listen:(on|off)$/, VOICE_RE = /⁣voice$/, listenWho = new Set(), listenBtn = $("listenBtn"), listenBar = $("listenBar");
+  // Word starts only, because "ekle" must not match "bekle". No lookbehind: it would stop older Safari from loading the page.
+  const VOICE_WORDS = /(^|[^\p{L}])(özelli|ekle|olsa|olsun|yapalım|yapsa|yapabilir|yapar mısın|keşke|lazım|istiyoru|claude|klod|clod)/u;
+  const VOICE_MIN_WORDS = 3, VOICE_MAX = 300, VOICE_EVERY = 30000;
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let listenOn = false, listenRec = null, listenLast = 0, listenDelay = 300;
+  const listenMuted = () => !userMicOn || mod.mute.has(name);
+  const listenMark = (on) => send({ type: "chat", text: `🎙️ ${name} turned listening ${on ? "on" : "off"}⁣listen:${on ? "on" : "off"}` });
+  function listenSet(on) {
+    if (on === listenOn) return;
+    listenOn = on;
+    listenMark(on);
+    listenSync();
+  }
+  function voiceHeard(said) { // what isn't posted here is gone: not kept, logged or sent
+    const s = said.replace(/[⁣\r\n]/g, " ").trim().slice(0, VOICE_MAX);
+    if (!listenOn || listenMuted() || s.split(/\s+/).length < VOICE_MIN_WORDS || !VOICE_WORDS.test(s.toLocaleLowerCase("tr"))) return;
+    if (Date.now() - listenLast < VOICE_EVERY) return;
+    listenLast = Date.now();
+    send({ type: "chat", text: `🎙️ ${s}⁣voice` });
+  }
+  function listenSync() { // called on the button, Mute and moderator /mute (through applyAv), and after every recognition end
+    const want = listenOn && !listenMuted();
+    if (!want && listenRec) {
+      const r = listenRec;
+      listenRec = null;
+      r.onresult = r.onerror = r.onend = null;
+      try { r.abort(); } catch {} // abort, not stop: audio still in flight must not come back as a result
+    } else if (want && !listenRec) {
+      const r = new SpeechRec();
+      r.lang = "tr-TR"; r.continuous = true; r.interimResults = false; r.maxAlternatives = 1;
+      r.onresult = (e) => { for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) voiceHeard(e.results[i][0].transcript); };
+      r.onerror = (e) => {
+        if (["not-allowed", "service-not-allowed", "language-not-supported"].includes(e.error)) {
+          listenSet(false);
+          notice.textContent = `Listening turned off: this browser refused speech recognition (${e.error}).`;
+        } else if (e.error !== "no-speech" && e.error !== "aborted") listenDelay = 5000; // e.g. network: retry slowly
+      };
+      r.onend = () => { if (listenRec !== r) return; listenRec = null; setTimeout(listenSync, listenDelay); listenDelay = 300; };
+      listenRec = r;
+      try { r.start(); } catch { listenRec = null; setTimeout(listenSync, 1000); }
+    }
+    listenPaint();
+  }
+  function listenPaint() {
+    listenBtn.textContent = listenOn ? "🎙️ Stop listening" : "🎙️ Listen";
+    const mine = !listenOn ? "" : listenMuted() ? "🎙️ Listening paused: you are muted." : "🎙️ Listening to your mic. Your browser sends the audio to its speech service (Google in Chrome). Only sentences that sound like feature requests are posted to the chat; the rest is dropped.";
+    const others = [...listenWho].filter((n) => n !== name);
+    const txt = [mine, others.length ? `🎙️ Listening on: ${others.join(", ")}` : ""].filter(Boolean).join(" · ");
+    if (listenBar.textContent !== txt) listenBar.textContent = txt;
+    listenBar.hidden = !txt;
+    const tag = (t, who) => { const l = t?.querySelector(".label"); if (!l) return; const v = (listenWho.has(who) ? "🎙️ " : "") + l.textContent.replace(/^🎙️ /, ""); if (l.textContent !== v) l.textContent = v; };
+    tag(document.querySelector("#videos .tile.self"), name);
+    for (const p of peers.values()) tag(p.tile, p.name);
+  }
+  listenBtn.onclick = () => {
+    if (!SpeechRec) { notice.textContent = "Listening needs speech recognition, which this browser doesn't have (Firefox, for example). Try Chrome, Edge or Safari."; return; }
+    listenSet(!listenOn);
+    if (listenOn) notice.textContent = "";
+  };
+  setInterval(listenPaint, 1000); // new tiles get their 🎙️ here
   async function camHwOn() {
     camBusy = true;
     const ls = localStream;
@@ -1116,6 +1188,7 @@
     };
     ws.onclose = () => {
       leaveCall(false); // the server drops call membership with the socket
+      listenWho.clear(); // can't see markers or "left" while disconnected
       joinBtn.disabled = true;
       if (kickedOut) { statusEl.textContent = "removed by the moderator"; return; }
       statusEl.textContent = "disconnected, retrying…";
@@ -1131,7 +1204,7 @@
           add([document.createTextNode(m.text)], "sys");
           const j = /^(.*) joined$/.exec(m.text), l = /^(.*) left$/.exec(m.text);
           if (j) people.add(j[1]);
-          if (l) people.delete(l[1]);
+          if (l) { people.delete(l[1]); listenWho.delete(l[1]); listenPaint(); }
           break;
         }
         case "count":
@@ -2288,6 +2361,16 @@
     if (live && m.from === name) logPinned = true; // your own message always scrolls into view
     if (applyMod(m, live)) return;
     if (mod.kick.has(m.from)) return; // kicked people's messages are hidden
+    const lm = LISTEN_RE.exec(m.text);
+    if (lm) {
+      if (live) { listenWho[lm[1] === "on" ? "add" : "delete"](m.from); listenPaint(); }
+      return add([timeEl(m.at), document.createTextNode(m.text.replace(LISTEN_RE, ""))], "sfx");
+    }
+    if (VOICE_RE.test(m.text)) { // plain text only, and before the URL and command checks below: heard speech never triggers anything
+      const vf = document.createElement("span");
+      vf.className = "from"; vf.style.color = nameColor(m.from); vf.textContent = (listenWho.has(m.from) ? "🎙️ " : "") + m.from + ": ";
+      return add([timeEl(m.at), vf, document.createTextNode(m.text.replace(VOICE_RE, ""))]);
+    }
     if (JUKE_ANY_RE.test(m.text)) return renderJuke(m, live);
     const bo = BOOST_RE.exec(m.text.trim());
     if (bo) return renderBoost(m, Number(bo[2]), !!bo[1]);
@@ -2322,7 +2405,7 @@
     b.style.color = nameColor(m.from);
     if (m.at < (rainbowUntil.get(m.from) || 0)) b.classList.add("rainbow");
     if (m.at < (glowUntil.get(m.from) || 0)) b.classList.add("glow");
-    b.textContent = m.from + ": ";
+    b.textContent = (listenWho.has(m.from) ? "🎙️ " : "") + m.from + ": ";
     const yt = YT_RE.exec(m.text), parts = [time, b, document.createTextNode(m.text)];
     if (yt) {
       const w = document.createElement("button");
@@ -2361,7 +2444,7 @@
   olderRow.append(olderBtn);
   if (olderAt) log.prepend(olderRow);
   function olderLine(m) {
-    const d = document.createElement("div"), t = String(m.text ?? ""), k = t.indexOf("\u2063");
+    const d = document.createElement("div"), t = String(m.text ?? "").replace(VOICE_RE, ""), k = t.indexOf("\u2063");
     if (IMG_RE.test(t)) { d.className = "sfx"; d.append(timeEl(m.at), `🖼️ ${m.from} sent an image (images aren't saved)`); return d; }
     if (k >= 0 || t.trim().startsWith("/")) {
       const txt = k >= 0 ? t.slice(0, k) : `${m.from}: ${t.trim()}`;
@@ -2417,9 +2500,11 @@
   function setName(n) {
     n = n.trim().slice(0, 24);
     if (!n || n === name) return;
+    if (listenOn) listenMark(false); // the 🎙️ follows the new name
     name = n;
     localStorage.setItem("name", name);
     send({ type: "hello", name }); // the server announces it as "<new name> joined"
+    if (listenOn) listenMark(true);
     paintMe();
   }
   // ---- top-right user box: name (in chat colour), coins, mic/cam state, finished kanban cards ----
