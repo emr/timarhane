@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.79">
+<meta name="app-version" content="2026-10-30.80">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tımarhane</title>
 <style>
@@ -1076,9 +1076,18 @@
       src.connect(cv); cv.connect(rg); rg.connect(out);
       fxNodes.push(dry, dl, fb, wet, cv, rg);
     } else if (fxName === "Robot") {
-      const g = c.createGain(), o = c.createOscillator();
-      g.gain.value = 0; o.frequency.value = 50; o.connect(g.gain); o.start();
-      src.connect(g); g.connect(out); fxNodes.push(g, o);
+      // Square ring mod plus some dry voice, an 8 ms comb tuned to the carrier's 125 Hz, soft saturation, speech band only.
+      // The carrier only reaches the output multiplied by the voice, so silence stays silent.
+      const bq = (type, hz) => { const b = c.createBiquadFilter(); b.type = type; b.frequency.value = hz; return b; };
+      const hp = bq("highpass", 250), o = c.createOscillator(), ring = c.createGain(), wet = c.createGain(), dry = c.createGain(), sum = c.createGain();
+      const dl = c.createDelay(0.05), fb = c.createGain(), comb = c.createGain(), sh = c.createWaveShaper(), hp2 = bq("highpass", 250), lp = bq("lowpass", 3400), trim = c.createGain();
+      const curve = new Float32Array(257); for (let i = 0; i < 257; i++) curve[i] = Math.tanh(1.5 * (i - 128) / 128) / Math.tanh(1.5);
+      ring.gain.value = 0; o.type = "square"; o.frequency.value = 125; o.connect(ring.gain); o.start();
+      wet.gain.value = 0.7; dry.gain.value = 0.45; dl.delayTime.value = 0.008; fb.gain.value = 0.5; comb.gain.value = 0.5; sh.curve = curve; sh.oversample = "2x"; trim.gain.value = 0.5;
+      src.connect(hp); hp.connect(ring); ring.connect(wet); wet.connect(sum); hp.connect(dry); dry.connect(sum);
+      sum.connect(hp2); sum.connect(dl); dl.connect(fb); fb.connect(dl); dl.connect(comb); comb.connect(hp2);
+      hp2.connect(sh); sh.connect(lp); lp.connect(trim); trim.connect(out); // shaper after hp2: the carrier's sign flips overshoot through a high-pass
+      fxNodes.push(hp, o, ring, wet, dry, sum, dl, fb, comb, sh, hp2, lp, trim);
     } else fxPitch(c, src, out, fxName === "Chipmunk");
   }
   function fxApply() {
