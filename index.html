@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.69">
+<meta name="app-version" content="2026-10-30.70">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tımarhane</title>
 <style>
@@ -1706,13 +1706,64 @@
   const paintMute = () => { muteBtn.textContent = sfxMuted ? "🔇 Sounds off" : "🔈 Sounds on"; };
   muteBtn.onclick = () => { sfxMuted = !sfxMuted; localStorage.setItem("sfxMuted", sfxMuted ? "1" : "0"); paintMute(); };
   paintMute();
+  // ---- 📢 spoken announcements (kanban #98): a live "⁣announce" chat message from ANNOUNCER gets a station ding-dong, then is read
+  // aloud in Turkish with the browser's speechSynthesis. Never for history, never after the page has had no click/key (browsers block it).
+  // Names aren't authenticated, so the name check stops accidents, not spoofing. Queued, so two never overlap. ----
+  const ANNOUNCE_RE = /⁣announce$/, ANNOUNCER = "Claude (AI)", ANNOUNCE_FRESH = 60000, ANNOUNCE_MAX = 300, annQ = [];
+  let annOff = localStorage.getItem("announceOff") === "1", annBusy = false, annCur = null;
+  window.speechSynthesis?.getVoices?.(); // Chrome loads its voice list on the first ask
+  function annClean(text) { // links, emoji, invisible characters and markup symbols aren't worth reading
+    const t = text.replace(/https?:\/\/\S+/g, " ").replace(/[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\p{C}️⃣*_~`<>|{}\[\]\\^=]/gu, " ").replace(/\s+/g, " ").trim();
+    return t.length > ANNOUNCE_MAX ? t.slice(0, ANNOUNCE_MAX).replace(/\s+\S*$/, "") : t;
+  }
+  function announce(text) {
+    const t = annClean(text);
+    if (!t || !window.speechSynthesis || annOff || sfxMuted || annQ.length >= 5) return;
+    if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return; // can't play yet: stay silent, don't save it for later
+    annQ.push(t);
+    annNext();
+  }
+  function annNext() {
+    if (annBusy || !annQ.length) return;
+    annBusy = true;
+    const t = annQ.shift(), vol = inCall ? 0.5 : 1; // quieter over a call; the call's own audio is never touched
+    let chimed = false, over = false, guard;
+    const done = () => { if (over) return; over = true; clearTimeout(guard); annCur = null; annBusy = false; annNext(); };
+    try {
+      if (audio().state === "running") { // a suspended context would save the chime up and ring it on the next click
+        for (const [f, at] of [[659, 0], [523, 0.5]]) { tone("sine", f, 0, at, 0.9, 0.22 * vol); tone("sine", f * 2, 0, at, 0.5, 0.05 * vol); }
+        chimed = true;
+      }
+    } catch {}
+    setTimeout(() => {
+      if (annOff) return done();
+      try {
+        const u = annCur = new SpeechSynthesisUtterance(t); // kept in annCur: Chrome can lose onend on an unreferenced utterance
+        const trs = speechSynthesis.getVoices().filter((v) => /^tr\b/i.test(v.lang.replace("_", "-")));
+        const voice = trs.find((v) => /premium|enhanced|natural|neural/i.test(v.name)) || trs[0];
+        if (voice) u.voice = voice;
+        u.lang = "tr-TR"; u.rate = 0.92; u.pitch = 1.15; u.volume = vol;
+        u.onend = u.onerror = done;
+        guard = setTimeout(() => { speechSynthesis.cancel(); done(); }, 3000 + t.length * 150); // onend isn't guaranteed everywhere
+        speechSynthesis.speak(u);
+      } catch { done(); }
+    }, chimed ? 1200 : 0);
+  }
+  const annBtn = document.createElement("button");
+  annBtn.type = "button";
+  const paintAnn = () => { annBtn.textContent = annOff ? "🤐 Announcements off" : "📢 Announcements on"; };
+  annBtn.onclick = () => {
+    annOff = !annOff; localStorage.setItem("announceOff", annOff ? "1" : "0"); paintAnn();
+    if (annOff) { annQ.length = 0; try { speechSynthesis.cancel(); } catch {} }
+  };
+  paintAnn();
   sfxPanel.append(...Object.entries(SOUNDS).map(([id, snd]) => {
     const b = document.createElement("button");
     b.type = "button";
     b.textContent = `${snd.emoji} ${snd.name}`;
     b.onclick = () => send({ type: "chat", text: `🔊 ${snd.emoji} ${snd.name}\u2063sfx:${id}` });
     return b;
-  }), muteBtn);
+  }), muteBtn, annBtn);
   $("sfxBtn").onclick = () => { audio(); sfxPanel.hidden = !sfxPanel.hidden; };
 
   // ---- moderation, open to everyone on purpose: chat messages like "/mute hasan" are commands
@@ -2399,6 +2450,10 @@
     if (GLOW_RE.test(m.text)) { glowUntil.set(m.from, m.at + RAINBOW_MS); return add([timeEl(m.at), document.createTextNode(m.text.replace(GLOW_RE, ""))], "sfx"); }
     const pinned = PIN_RE.test(m.text);
     if (pinned) m = { ...m, text: m.text.replace(PIN_RE, "") };
+    if (ANNOUNCE_RE.test(m.text)) {
+      m = { ...m, text: m.text.replace(ANNOUNCE_RE, "") }; // stays a normal visible message; every name gets the marker hidden, only ANNOUNCER speaks
+      if (live && m.from === ANNOUNCER && Date.now() - m.at < ANNOUNCE_FRESH) announce(m.text);
+    }
     if (GAME_RE.test(m.text)) return add([timeEl(m.at), document.createTextNode(m.text.replace(GAME_RE, ""))], "sfx");
     const sx = SFX_RE.exec(m.text);
     if (sx && SOUNDS[sx[1]]) return renderSfx(m, SOUNDS[sx[1]], live);
