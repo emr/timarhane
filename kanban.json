@@ -637,9 +637,9 @@
  },
  {
   "id": 107,
-  "title": "gizemli buton chat menüsünde olsun ilk, görünümü de bizim default butonlardan olsun",
+  "title": "#116 içine alındı: gizemli buton chat menüsünde olsun ilk, görünümü de bizim default butonlardan olsun",
   "by": "emo",
-  "status": "todo"
+  "status": "done"
  },
  {
   "id": 108,
@@ -687,6 +687,12 @@
   "id": 115,
   "title": "HATA: robot sesi kötü, düzelt",
   "by": "ak",
+  "status": "todo"
+ },
+ {
+  "id": 116,
+  "title": "ui düzenlemeleri: ses efekti seçimi standart buton stilini kullansın; kullanıcı ses seviyesi slider'ı msn stiline uysun; gizemli buton chat'teki diğer butonların yanında onlar gibi görünsün, üstüne gittikçe buton sıralamaları değişsin",
+  "by": "emo",
   "status": "todo"
  }
 ]
