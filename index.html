@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.76">
+<meta name="app-version" content="2026-10-30.77">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tımarhane</title>
 <style>
@@ -131,6 +131,12 @@
   .tile:hover .pinme, .tile:hover .modbar { opacity: 1; }
   @media (hover: none) { .tile .pinme:not(.on), .tile .modbar { opacity: 1; } }
   .tile .modbar { position: absolute; top: .4rem; right: .4rem; display: flex; gap: .25rem; }
+  /* per-person volume (kanban #100): only on your page, remembered per name */
+  .tile .volbar { position: absolute; left: .5rem; bottom: 2.1rem; display: flex; align-items: center; gap: .3rem; background: rgba(0, 0, 0, .55); color: #fff; padding: .1rem .4rem; border-radius: 4px; font-size: 12px; opacity: 0; transition: opacity .15s; touch-action: none; }
+  .tile:hover .volbar, .tile .volbar:focus-within { opacity: 1; }
+  @media (hover: none) { .tile .volbar { opacity: 1; } }
+  .tile .volbar input { width: 80px; margin: 0; accent-color: #4a90e2; }
+  .tile .volbar output { min-width: 3ch; text-align: right; }
   .tile .modbar button { padding: .1rem .35rem; font-size: 13px; }
   .tile.modhidden video { visibility: hidden; }
   .tile .wave { position: absolute; right: .5rem; bottom: .5rem; width: 80px; height: 16px; pointer-events: none; }
@@ -787,6 +793,25 @@
   }
 
   // ---- peer connections (one per other person in the call) ----
+  // kanban #100: volume per person (0-100 %), stored by name. iOS Safari ignores video.volume, so the slider is hidden there.
+  const noVolume = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const volKey = "tm.vol";
+  const savedVol = (name) => { try { const v = JSON.parse(localStorage.getItem(volKey) || "{}")[name]; return typeof v === "number" ? Math.min(1, Math.max(0, v)) : 1; } catch { return 1; } };
+  function volBar(video, name) {
+    video.volume = savedVol(name); // applies to a rejoining person and to any new tile; muting is a separate flag
+    if (noVolume) return null;
+    const bar = document.createElement("div"); bar.className = "volbar"; bar.title = `Volume for ${name} (only you hear this)`;
+    const icon = document.createElement("span"), r = document.createElement("input"), out = document.createElement("output");
+    r.type = "range"; r.min = 0; r.max = 100; r.step = 5; r.value = Math.round(video.volume * 100); r.setAttribute("aria-label", `Volume for ${name}`);
+    const show = () => { icon.textContent = video.volume === 0 ? "🔇" : "🔊"; out.textContent = r.value + "%"; };
+    r.oninput = () => {
+      video.volume = r.value / 100; show();
+      try { const o = JSON.parse(localStorage.getItem(volKey) || "{}"); o[name] = video.volume; localStorage.setItem(volKey, JSON.stringify(o)); } catch {}
+    };
+    bar.onclick = (e) => e.stopPropagation();
+    bar.append(icon, r, out); show();
+    return bar;
+  }
   function createPeer(id, peerName) {
     const pc = new RTCPeerConnection(rtcConfig);
     const { tile, video, tag } = makeTile(peerName, false);
@@ -795,6 +820,7 @@
     pc.ondatachannel = (e) => wireImages(peer, e.channel); // images from people who called you
     peer.camOn = true; // until a {t:"cam"} message says otherwise (older pages never send it)
     tile.append(modBar(peerName));
+    const vb = volBar(video, peerName); if (vb) tile.append(vb);
     peer.netq = Object.assign(document.createElement("span"), { className: "netq", hidden: true });
     peer.netq.innerHTML = "<i></i><i></i><i></i><i></i>";
     tile.append(peer.netq);
