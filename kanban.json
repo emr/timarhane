@@ -598,5 +598,11 @@
   "title": "kişilerin ses yüksekliğini ayarlama özelliği getir",
   "by": "hasan",
   "status": "todo"
+ },
+ {
+  "id": 101,
+  "title": "Grid görüntüde herkes hareket ediyor konuşunca. herkesin yeri sabit olsun",
+  "by": "emo",
+  "status": "todo"
  }
 ]
