@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.64">
+<meta name="app-version" content="2026-10-30.65">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -23,6 +23,7 @@
   #status { font-size: 13px; color: var(--muted); margin-bottom: .5rem; }
   #controls { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin-bottom: .75rem; }
   #notice { color: var(--warn); font-size: 13px; }
+  #devPick:not([hidden]) { display: flex; gap: .5rem; flex-wrap: wrap; } #devPick label[hidden] { display: none; } #devPick select { max-width: 11rem; padding: .3rem; }
   #strip { display: flex; gap: .5rem; align-items: center; }
   #videos { flex: 1; min-width: 0; height: 140px; display: flex; gap: .5rem; overflow: hidden; }
   #moreBtn { flex-shrink: 0; }
@@ -459,6 +460,8 @@
   <button id="cam" hidden>Camera off</button>
   <button id="flipBtn" hidden title="Switch between front and rear camera">🔄 Flip camera</button>
   <button id="shareBtn" hidden>🖥️ Share screen</button>
+  <button id="devBtn" hidden type="button" title="Choose microphone, camera and speaker">🎛️ Devices</button>
+  <span id="devPick" hidden><label title="Microphone">🎤 <select id="dev-audioinput"></select></label><label title="Camera">📷 <select id="dev-videoinput"></select></label><label title="Speaker">🔊 <select id="dev-audiooutput"></select></label></span>
   <button id="theme" type="button">Light mode</button>
   <button id="nameBtn" type="button">✏️ Name</button>
   <button id="viewBtn" type="button" title="Switch between grid and speaker view (only on your screen)"></button>
@@ -672,6 +675,7 @@
     video.autoplay = true;
     video.playsInline = true;
     video.muted = self; // never play your own microphone back to yourself
+    if (!self) applySink(video); // chosen speaker (#91)
     const tag = document.createElement("div");
     tag.className = "label";
     tag.textContent = label;
@@ -811,12 +815,15 @@
 
   // ---- joining and leaving ----
   async function getMedia() {
-    if (!(userCamOn && !mod.hide.has(name))) return navigator.mediaDevices.getUserMedia({ audio: true }); // camera off (#87): don't open it
-    try {
-      return await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing }, audio: true });
-    } catch {
-      return navigator.mediaDevices.getUserMedia({ audio: true }); // no camera: audio only
+    // Chosen devices first (#91), then quietly the defaults, then audio only (no camera). Camera off (#87): don't open it.
+    const v = camWanted(), a = micWanted(), plain = { facingMode: facing }, cam = userCamOn && !mod.hide.has(name);
+    const tries = (cam ? [[v, a], [v, true], [plain, a], [plain, true]] : []).concat([[false, a], [false, true]]);
+    let err;
+    for (const key of new Set(tries.map((t) => JSON.stringify(t)))) {
+      const [video, audio] = JSON.parse(key);
+      try { return await navigator.mediaDevices.getUserMedia({ video, audio }); } catch (e) { err = e; }
     }
+    throw err;
   }
 
   async function joinCall() {
@@ -842,6 +849,7 @@
     }
     const self = makeTile(`${name} (you)`, true);
     self.video.srcObject = localStream;
+    noteFacing(localStream.getVideoTracks()[0]);
     self.tile.classList.toggle("rear", facing === "environment");
     addMeter(self.tile, localStream);
     inCall = true;
@@ -851,6 +859,8 @@
     camBtn.hidden = !hasCam;
     shareBtn.hidden = false;
     showFlip();
+    devBtn.hidden = false;
+    fillDevs();
     applyAv();
     send({ type: "join-call" });
     // After a reload you are no longer sharing, even if the saved history says so.
@@ -867,7 +877,7 @@
     videos.replaceChildren();
     if (notifyServer) send({ type: "leave-call" });
     joinBtn.textContent = "Join call";
-    micBtn.hidden = camBtn.hidden = shareBtn.hidden = flipBtn.hidden = true;
+    micBtn.hidden = camBtn.hidden = shareBtn.hidden = flipBtn.hidden = devBtn.hidden = devPick.hidden = true;
     micBtn.textContent = "Mute";
     camBtn.textContent = "Camera off";
     userMicOn = true; // your Camera off choice is kept, so rejoining doesn't open the camera (#87)
@@ -898,7 +908,7 @@
     camBusy = true;
     const ls = localStream;
     let t = null;
-    try { t = (await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing } })).getVideoTracks()[0]; }
+    try { t = (await navigator.mediaDevices.getUserMedia({ video: camWanted() }).catch(() => navigator.mediaDevices.getUserMedia({ video: { facingMode: facing } }))).getVideoTracks()[0]; }
     catch (e) { notice.textContent = `Couldn't turn the camera on: ${e.message}`; userCamOn = false; }
     camBusy = false;
     if (t && (localStream !== ls || ls.getVideoTracks().length || !(userCamOn && !mod.hide.has(name)))) { t.stop(); t = null; }
@@ -906,6 +916,8 @@
       ls.addTrack(t);
       for (const p of peers.values()) camSender(p)?.replaceTrack(t).catch(() => {});
       showFlip();
+      noteFacing(t);
+      fillDevs(); // camera labels may only be visible now
     }
     applyAv();
   }
@@ -978,8 +990,74 @@
     localStorage.setItem("facing", facing);
     document.querySelector("#videos .tile.self:not(.sharing)")?.classList.toggle("rear", facing === "environment");
     lastCam = null; camChanged(); // resend {t:"cam"} so peers stay in sync
+    saveDev("videoinput", ""); fillDevs(); // flipping replaces a camera picked in the device list (#91)
   }
   flipBtn.onclick = flipCamera;
+
+  // ---- device picker (kanban #91): mic, camera, speaker. Choices live in localStorage. A switch opens the new device and
+  // replaceTracks it in (no renegotiation), keeping Mute, Camera off and the moderator's /mute and /hide (#86). ----
+  const devBtn = $("devBtn"), devPick = $("devPick"), canSink = "setSinkId" in HTMLMediaElement.prototype;
+  const savedDev = (kind) => localStorage.getItem(`dev-${kind}`) || "";
+  const saveDev = (kind, id) => (id ? localStorage.setItem(`dev-${kind}`, id) : localStorage.removeItem(`dev-${kind}`));
+  // "exact" (Chrome may ignore a plain deviceId): if the saved device is gone or fails, getMedia and camHwOn fall back to the default.
+  const camWanted = () => (savedDev("videoinput") ? { deviceId: { exact: savedDev("videoinput") } } : { facingMode: facing });
+  const micWanted = () => (savedDev("audioinput") ? { deviceId: { exact: savedDev("audioinput") } } : true);
+  function applySink(v) { if (canSink) v.setSinkId(savedDev("audiooutput")).catch(() => {}); } // a missing speaker stays on the default
+  function noteFacing(t) { // a picked camera may be the rear one: keeps flip and the self-view mirror right
+    const f = t?.getSettings().facingMode;
+    if (f !== "user" && f !== "environment") return;
+    facing = f;
+    localStorage.setItem("facing", f);
+  }
+  async function fillDevs() {
+    const all = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+    for (const kind of ["audioinput", "videoinput", "audiooutput"]) {
+      const sel = $(`dev-${kind}`);
+      // "default" and "communications" are aliases of real devices; an empty id means no permission for that kind yet.
+      const list = all.filter((d) => d.kind === kind && d.deviceId && d.deviceId !== "default" && d.deviceId !== "communications");
+      sel.replaceChildren(new Option("Default", ""), ...list.map((d, i) => new Option(d.label || `Device ${i + 1}`, d.deviceId)));
+      const live = kind === "audioinput" ? localStream?.getAudioTracks()[0] : kind === "videoinput" ? localStream?.getVideoTracks()[0] : null;
+      // Show what is really in use: the live track, else the saved choice, else Default.
+      for (const id of [live?.getSettings().deviceId, savedDev(kind), ""]) { sel.value = id ?? ""; if (sel.selectedIndex >= 0) break; }
+      sel.parentElement.hidden = kind === "videoinput" ? !hasCam : kind === "audiooutput" && (!canSink || !list.length);
+    }
+  }
+  async function switchDev(kind, id) {
+    const isCam = kind === "videoinput", cur = () => (isCam ? localStream?.getVideoTracks() : localStream?.getAudioTracks())?.[0];
+    const get = (c) => navigator.mediaDevices.getUserMedia(isCam ? { video: c } : { audio: c }).then((s) => (isCam ? s.getVideoTracks() : s.getAudioTracks())[0]);
+    const old = cur();
+    if (!old) return; // camera off or hidden: only saved, camHwOn opens it later and the light stays off
+    const want = id ? { deviceId: { exact: id } } : isCam ? { facingMode: facing } : true;
+    let track = null;
+    try {
+      try { track = await get(want); }
+      catch (e) { if (!isCam || e.name !== "NotReadableError") throw e; old.stop(); track = await get(want); } // some phones can't open two cameras at once
+    } catch { if (old.readyState === "ended") try { track = await get(true); } catch {} }
+    if (!track) { notice.textContent = "Couldn't switch to that device."; return; }
+    if (!inCall || cur() !== old) return track.stop(); // left, turned off or flipped meanwhile
+    track.enabled = isCam ? userCamOn && !mod.hide.has(name) : userMicOn && !mod.mute.has(name); // never unmutes
+    for (const p of peers.values()) p.pc.getSenders().find((x) => x !== p.screenTx?.sender && x.track === old)?.replaceTrack(track).catch(() => {});
+    localStream.removeTrack(old);
+    localStream.addTrack(track);
+    old.stop();
+    const self = document.querySelector("#videos .tile.self:not(.sharing)");
+    if (isCam) { noteFacing(track); self?.classList.toggle("rear", facing === "environment"); }
+    else for (const m of meters) if (m.tile === self) { // the meter is bound to the old track
+      m.src.disconnect();
+      m.src = audio().createMediaStreamSource(new MediaStream([track]));
+      m.src.connect(m.analyser);
+    }
+    lastCam = null; applyAv();
+  }
+  let devQueue = Promise.resolve(); // one switch at a time, so quick picks end on the last choice
+  for (const kind of ["audioinput", "videoinput", "audiooutput"]) $(`dev-${kind}`).onchange = (e) => {
+    const id = e.target.value;
+    saveDev(kind, id);
+    if (kind === "audiooutput") return document.querySelectorAll("#videos .tile:not(.self) video").forEach(applySink);
+    devQueue = devQueue.then(() => switchDev(kind, id)).catch(() => {}).then(fillDevs);
+  };
+  devBtn.onclick = () => { devPick.hidden = !devPick.hidden; fillDevs(); };
+  navigator.mediaDevices?.addEventListener?.("devicechange", () => { if (inCall) fillDevs(); });
 
   // ---- server connection ----
   function connect() {
