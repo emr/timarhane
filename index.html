@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.80">
+<meta name="app-version" content="2026-10-30.81">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tımarhane</title>
 <style>
@@ -223,24 +223,55 @@
   .from.glow { text-shadow: 0 0 6px #ffd54f, 0 0 12px #ff9800; font-weight: bold; }
   .mcard.stoneItem { border-color: #ffb74d; } .mcard.stoneItem::before { content: "🪨 Stone drop"; font-size: 10px; color: #ffb74d; }
   /* ===== end Metin stone (kanban #59) ===== */
-  /* ---- Blackjack (kanban #60): CSS ---- */
+  /* ---- Blackjack (kanban #60, cards #111): CSS ---- */
   #bjPanel { position: fixed; inset: 0; z-index: 41; background: var(--overlay); display: flex; align-items: center; justify-content: center; }
   #bjPanel[hidden] { display: none; }
-  #bjBox { background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 14px; padding: 1rem 1.2rem; width: min(640px, 94vw); max-height: 88vh; overflow: auto; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
-  #bjBox .bjhead { display: flex; align-items: center; gap: .6rem; margin-bottom: .4rem; }
+  #bjBox { box-sizing: border-box; display: flex; flex-direction: column; background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 14px; padding: .7rem .9rem; width: min(680px, 96vw); max-height: 92vh; max-height: 92dvh; overflow: hidden; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+  #bjBox .bjhead { flex: none; display: flex; align-items: center; gap: .6rem; margin-bottom: .3rem; }
   #bjBox .bjhead h3 { margin: 0; flex: 1; }
-  #bjBox .bjinfo { color: var(--muted); font-size: 13px; min-height: 1.3em; }
-  #bjBox .bjrow { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; padding: .4rem .6rem; border: 1px solid var(--border); border-radius: 10px; margin: .3rem 0; background: var(--input); }
-  #bjBox .bjrow.bjdeal { border-color: var(--gold); }
-  #bjBox .bjrow.bjturn { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-  #bjBox .bjname { font-weight: 600; min-width: 6em; }
-  #bjBox .bjc { display: inline-block; padding: .1rem .35rem; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); font-family: ui-monospace, monospace; margin-right: .2rem; }
-  #bjBox .bjc.bjred { color: var(--red); }
-  #bjBox .bjst { margin-left: auto; font-size: 13px; color: var(--muted); }
-  #bjBox .bjst.bjwin { color: var(--green); }
-  #bjBox .bjst.bjlose { color: var(--red); }
-  #bjBox .bjctl { display: flex; gap: .4rem; flex-wrap: wrap; justify-content: center; align-items: center; margin-top: .6rem; }
+  #bjClose { min-width: 36px; min-height: 36px; }
+  #bjBox .bjinfo { flex: none; color: var(--muted); font-size: 13px; min-height: 1.3em; margin-bottom: .35rem; overflow-wrap: anywhere; }
+  #bjTable { --cw: 54px; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: .45rem; padding: .5rem; border: 1px solid #0d4a30; border-radius: 10px; background: radial-gradient(120% 90% at 50% 0%, #2f9468, #17633f 70%, #10502f); box-shadow: inset 0 1px 7px rgba(0,0,0,.4); }
+  html.msn.msn-dark #bjTable { border-color: #06291a; background: radial-gradient(120% 90% at 50% 0%, #1f6a4b, #0f432b 70%, #0a3320); }
+  #bjTable:empty { display: none; }
+  #bjTable .bjtop { flex: none; display: flex; align-items: flex-end; gap: .7rem; }
+  #bjTable .bjseats { flex: 1 1 auto; min-height: 0; overflow: hidden auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: .35rem; align-content: start; padding: 2px; }
+  #bjBox .bjrow { min-width: 0; padding: .3rem .45rem .4rem; border: 1px solid var(--border); border-radius: 8px; background: var(--input); }
+  #bjBox .bjrow.bjdeal { flex: 1 1 auto; padding: 0; border: 0; background: none; }
+  #bjBox .bjrow.bjturn { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+  #bjBox .bjrowhead { display: flex; align-items: center; gap: .4rem; min-width: 0; min-height: 1.5em; margin-bottom: .2rem; }
+  #bjBox .bjname { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+  #bjBox .bjtot { flex: none; padding: 0 .45em; border: 1px solid var(--border); border-radius: 9px; background: var(--btn); font-size: 12px; font-weight: 700; }
+  #bjBox .bjst { flex: none; margin-left: auto; white-space: nowrap; font-size: 12px; color: var(--muted); }
+  #bjBox .bjst.bjwin { color: var(--green); font-weight: 600; }
+  #bjBox .bjst.bjlose { color: var(--red); font-weight: 600; }
+  #bjBox .bjdeal .bjname, #bjBox .bjdeal .bjst { color: #fff; }
+  #bjBox .bjdeal .bjtot { color: #fff; background: rgba(0,0,0,.35); border-color: rgba(255,255,255,.4); }
+  /* a hand: slots shrink when the row is too narrow, so the cards overlap by themselves and the corners stay readable */
+  #bjBox .bjhand { display: flex; min-width: 0; }
+  #bjBox .bjslot { flex: 0 1 calc(var(--cw) + 4px); min-width: 0; }
+  #bjBox .bjslot:last-child { flex: 0 0 var(--cw); }
+  /* cards stay white paper in both themes */
+  #bjBox .bjcard { position: relative; box-sizing: border-box; width: var(--cw); height: calc(var(--cw) * 1.4); overflow: hidden; border: 1px solid #6d6d6d; border-radius: 5px; background: linear-gradient(#fff, #f6f3ea); color: #17171c; box-shadow: 0 1px 3px rgba(0,0,0,.45); font-family: Georgia, "Times New Roman", serif; user-select: none; }
+  #bjBox .bjcard.bjred { color: #c8102e; }
+  #bjBox .bjci { position: absolute; top: 2px; left: 3px; display: flex; flex-direction: column; align-items: center; font-size: calc(var(--cw) * .28); font-weight: 700; line-height: .95; }
+  #bjBox .bjci.bjcb { top: auto; left: auto; bottom: 2px; right: 3px; transform: rotate(180deg); }
+  #bjBox .bjpip { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: calc(var(--cw) * .62); line-height: 1; }
+  #bjBox .bjface .bjpip::before { content: ""; position: absolute; inset: 21% 25%; border: 1px solid currentColor; border-radius: 3px; background: rgba(214, 170, 60, .2); opacity: .75; }
+  #bjBox .bjcard.bjback { border-color: #24406e; background: repeating-linear-gradient(45deg, rgba(255,255,255,.2) 0 2px, transparent 2px 7px), repeating-linear-gradient(-45deg, rgba(255,255,255,.2) 0 2px, transparent 2px 7px), linear-gradient(#3f86e4, #1b53b8); box-shadow: inset 0 0 0 2px #fff, 0 1px 3px rgba(0,0,0,.45); }
+  #bjBox .bjcard.bjempty { border: 1px dashed rgba(255,255,255,.5); background: rgba(255,255,255,.06); box-shadow: none; }
+  #bjBox .bjdeckw { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; color: #fff; font-size: 11px; white-space: nowrap; }
+  #bjBox .bjdeck { position: relative; width: var(--cw); height: calc(var(--cw) * 1.4 + 14px); }
+  #bjBox .bjdeck .bjcard { position: absolute; left: 0; }
+  #bjBox .bjin { animation: bjDealIn .22s ease-out; }
+  #bjBox .bjflip { animation: bjFlipIn .3s ease-out; }
+  @keyframes bjDealIn { from { transform: translate(36px, -22px) rotate(7deg); opacity: 0; } to { transform: none; opacity: 1; } }
+  @keyframes bjFlipIn { from { transform: rotateY(90deg); } to { transform: none; } }
+  @media (prefers-reduced-motion: reduce) { #bjBox .bjin, #bjBox .bjflip { animation: none; } }
+  #bjBox .bjctl { flex: none; display: flex; gap: .4rem; flex-wrap: wrap; justify-content: center; align-items: center; margin-top: .5rem; }
+  #bjBox .bjctl button { min-width: 72px; min-height: 44px; font-size: 14px; }
   #bjBox button { width: auto; }
+  @media (max-width: 480px) { #bjBox { padding: .5rem; } #bjTable { --cw: 44px; padding: .4rem; } }
   /* ---- end Blackjack CSS ---- */
   /* ---- Jackpot (kanban #61): CSS ---- */
   #jpCard { grid-column: 1 / -1; }
@@ -3223,6 +3254,16 @@
     bjArm(0); bjBroadcast();
   }
   // ---- every client (the host too): follow the table and settle my own coins ----
+  // The shoe size isn't in the table state (and the protocol stays as it is), so every page counts the cards
+  // as they appear, using the host's own reshuffle rule. Someone arriving after hand 1 can't know the number.
+  let bjDeck = { tid: "", round: 0, n: 0, rem: 312, known: false }, bjSeen = new Map(), bjSeenKey = "", bjTurnKey = "";
+  function bjDeckTrack(v) {
+    let D = bjDeck;
+    if (D.tid !== v.tid) D = bjDeck = { tid: v.tid, round: v.round, n: 0, rem: 312, known: v.round === 1 };
+    else if (D.round !== v.round) { if (v.round !== D.round + 1) D.known = false; D.round = v.round; D.n = 0; }
+    const n = v.players.reduce((a, p) => a + p.hand.length, v.dealer.length);
+    for (; D.n < n; D.n++) { if (D.rem < 52) D.rem = 312; D.rem--; }
+  }
   function bjApply(v) {
     if (bjMine && bjMine.tid !== v.tid) bjRefund();
     bjS = v; bjEnd = v.left ? Date.now() + v.left : 0;
@@ -3238,6 +3279,7 @@
       }
     }
     if (bjWant && !me && !bjHost && v.players.length < BJ_MAX && bjJoinAsked !== v.tid + v.round) { bjJoinAsked = v.tid + v.round; bjAct({ a: "join" }); }
+    bjDeckTrack(v);
     bjRender();
   }
   function bjRecv(peer, m) {
@@ -3283,7 +3325,7 @@
     } else if (bjS && !on.has(bjS.host)) {
       bjRefund(); bjS = null; bjNote = "The host left, table closed."; bjRender();
     }
-    if (bjEnd) bjRender();
+    if (bjEnd && bjS && !bjPanel.hidden) $("bjInfo").textContent = bjInfoTxt(bjS); // just the countdown: redrawing here would swallow a tap on Hit
   }, 1000);
   // ---- UI ----
   const bjPanel = document.createElement("div");
@@ -3292,36 +3334,86 @@
   document.body.append(bjPanel);
   const bjEl = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls || "", textContent: text ?? "" });
   function bjBtn(text, fn) { const b = bjEl("button", "", text); b.type = "button"; b.onclick = fn; return b; }
-  function bjRow(label, color, hand, st, cls, stCls) {
-    const r = bjEl("div", "bjrow " + cls), n = bjEl("span", "bjname", label);
-    if (color) n.style.color = color;
-    r.append(n, ...hand.map((c) => bjEl("span", "bjc" + (/[♥♦]/.test(c) ? " bjred" : ""), c)));
-    if (hand.length) r.append(bjEl("span", "", `(${bjVal(hand)})`));
-    r.append(bjEl("span", "bjst " + (stCls || ""), st));
+  // The cards are plain DOM and CSS; everything that comes from the table goes through textContent.
+  const BJ_SUITS = { "♠": "spades", "♥": "hearts", "♦": "diamonds", "♣": "clubs" };
+  function bjCard(c, anim) {
+    const el = bjEl("div", "bjcard" + (anim ? " " + anim : ""));
+    el.dataset.card = c; el.setAttribute("role", "img");
+    if (c === BJ_HIDDEN) { el.classList.add("bjback"); el.setAttribute("aria-label", "Face-down card"); return el; }
+    const r = c.slice(0, -1), s = c.slice(-1), su = s + "︎"; // text style, so phones don't swap in an emoji suit
+    if (/[♥♦]/.test(s)) el.classList.add("bjred");
+    if (/[JQK]/.test(r)) el.classList.add("bjface");
+    el.setAttribute("aria-label", `${r} of ${BJ_SUITS[s] || s}`);
+    const corner = (cls) => { const x = bjEl("span", cls); x.append(bjEl("span", "", r), bjEl("span", "", su)); x.setAttribute("aria-hidden", "true"); return x; };
+    const pip = bjEl("span", "bjpip", su); pip.setAttribute("aria-hidden", "true");
+    el.append(corner("bjci"), pip, corner("bjci bjcb"));
+    return el;
+  }
+  function bjHand(hand, key) { // only a card that is new here plays its deal animation, a hole card that just turned up its flip
+    const prev = bjSeen.get(key) || [], h = bjEl("div", "bjhand");
+    hand.forEach((c, i) => {
+      const s = bjEl("div", "bjslot");
+      s.append(bjCard(c, i >= prev.length ? "bjin" : prev[i] === BJ_HIDDEN && c !== BJ_HIDDEN ? "bjflip" : ""));
+      h.append(s);
+    });
+    bjSeen.set(key, hand);
+    return h;
+  }
+  function bjRow(label, color, hand, st, cls, stCls, key) {
+    const r = bjEl("div", "bjrow " + cls), head = bjEl("div", "bjrowhead"), n = bjEl("span", "bjname", label);
+    n.title = label; if (color) n.style.color = color;
+    head.append(n);
+    if (hand.length) head.append(bjEl("span", "bjtot", bjVal(hand) + (hand.includes(BJ_HIDDEN) ? "+?" : "")));
+    head.append(bjEl("span", "bjst " + (stCls || ""), st));
+    r.append(head);
+    if (hand.length) r.append(bjHand(hand, key));
+    else if (key === "dealer") { // bets open: two empty places where the dealer's cards will land
+      const h = bjEl("div", "bjhand");
+      for (let i = 0; i < 2; i++) { const s = bjEl("div", "bjslot"); s.append(bjEl("div", "bjcard bjempty")); h.append(s); }
+      r.append(h);
+    }
     return r;
   }
+  function bjDeckEl(S) { // a stack that gets thinner, down to the point where the host reshuffles
+    const own = bjHost?.tid === S.tid, rem = own ? bjShoe.length : bjDeck.rem, known = own || bjDeck.known;
+    const w = bjEl("div", "bjdeckw"), d = bjEl("div", "bjdeck");
+    for (let i = 0, n = Math.max(1, Math.min(10, Math.ceil((rem - 52) / 26))); i < n; i++) { const c = bjCard(BJ_HIDDEN); c.style.bottom = `${i * 1.5}px`; c.removeAttribute("role"); c.removeAttribute("aria-label"); d.append(c); }
+    d.setAttribute("aria-hidden", "true");
+    w.title = known ? `${rem} cards left in the shoe` : "The shoe";
+    w.append(d, bjEl("div", "bjdeckn", known ? `${rem} left` : "Deck"));
+    return w;
+  }
+  const bjInfoTxt = (S) => {
+    const left = bjEnd ? Math.max(0, Math.ceil((bjEnd - Date.now()) / 1000)) : 0;
+    return `Host: ${S.host} · Hand ${S.round} · ${S.msg}${left ? ` · ⏱ ${left} s` : ""}`;
+  };
   function bjRender() {
     if (bjPanel.hidden) return;
     $("bjCoins").textContent = `🪙 ${coins}`;
-    const S = bjS, ctl = $("bjCtl"), tab = $("bjTable");
+    const S = bjS, ctl = $("bjCtl"), tab = $("bjTable"), scroll = tab.querySelector(".bjseats")?.scrollTop || 0;
     ctl.replaceChildren(); tab.replaceChildren();
     if (!S) {
       $("bjInfo").textContent = `${bjNote} No open table.${bjOpenPeers().length ? "" : " Join the call to play with others."}`.trim();
       ctl.append(bjBtn("Open a table", () => { bjWant = true; bjCreate(); }));
       return;
     }
-    const left = bjEnd ? Math.max(0, Math.ceil((bjEnd - Date.now()) / 1000)) : 0;
-    $("bjInfo").textContent = `Host: ${S.host} · Hand ${S.round} · ${S.msg}${left ? ` · ⏱ ${left} s` : ""}`;
-    const dv = bjVal(S.dealer);
-    tab.append(bjRow("Dealer", "", S.dealer, S.phase === "done" || S.phase === "dealer" ? (dv > 21 ? "bust 💥" : bjIsBJ(S.dealer) ? "Blackjack!" : "") : "", "bjdeal"));
+    $("bjInfo").textContent = bjInfoTxt(S);
+    const seen = `${S.tid}|${S.round}`;
+    if (seen !== bjSeenKey) { bjSeenKey = seen; bjSeen.clear(); }
+    const dv = bjVal(S.dealer), top = bjEl("div", "bjtop"), seats = bjEl("div", "bjseats");
+    top.append(bjRow("Dealer", "", S.dealer, S.phase === "done" || S.phase === "dealer" ? (dv > 21 ? "bust 💥" : bjIsBJ(S.dealer) ? "Blackjack!" : "") : "", "bjdeal", "", "dealer"), bjDeckEl(S));
     const me = S.players.find((p) => p.n === name);
     S.players.forEach((p, i) => {
       const done = S.phase === "done" && p.bet, net = p.pay - p.bet;
       const st = done ? { bj: `Blackjack! +${net}`, win: `Won +${net}`, push: "Push", lose: `Lost -${p.bet}` }[p.res]
         : [p.bet ? `🪙 ${p.bet}` : S.phase === "bet" ? "no bet" : "watching", { stand: "stood", bust: "bust 💥", bj: "Blackjack!" }[p.st]].filter(Boolean).join(" · ");
-      tab.append(bjRow(p.n + (p.n === S.host ? " 👑" : ""), nameColor(p.n), p.hand, st, i === S.turn ? "bjturn" : "",
-        done ? (p.res === "win" || p.res === "bj" ? "bjwin" : p.res === "lose" ? "bjlose" : "") : ""));
+      seats.append(bjRow(p.n + (p.n === S.host ? " 👑" : ""), nameColor(p.n), p.hand, st, i === S.turn ? "bjturn" : "",
+        done ? (p.res === "win" || p.res === "bj" ? "bjwin" : p.res === "lose" ? "bjlose" : "") : "", "p:" + p.n));
     });
+    tab.append(top, seats);
+    seats.scrollTop = scroll;
+    const turn = `${seen}|${S.turn}`;
+    if (turn !== bjTurnKey) { bjTurnKey = turn; seats.querySelector(".bjturn")?.scrollIntoView({ block: "nearest" }); } // long table on a phone: bring the player's hand in view once
     if (!me) { ctl.append(S.players.length < BJ_MAX ? bjBtn("Sit down", () => { bjWant = true; bjJoinAsked = ""; bjAct({ a: "join" }); }) : bjEl("span", "", "Table full")); return; }
     if (S.phase === "bet" && !me.bet && !bjMine) {
       ctl.append(bjEl("span", "", "Bet:"), ...BJ_BETS.map((n) => { const b = bjBtn(`${n} 🪙`, () => bjBet(n)); b.disabled = coins < n; return b; }));
