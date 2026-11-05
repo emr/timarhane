@@ -77,6 +77,10 @@ const broadcast = (msg) => { for (const c of wss.clients) send(c, msg); };
 const callMembers = () => [...wss.clients].filter((c) => c.inCall);
 const sendCounts = () => broadcast({ type: "count", n: wss.clients.size, inCall: callMembers().length });
 
+// Music jam (kanban #94): one shared pattern, in memory only. Every change resends all of it, so it can't drift.
+const JAM_ROWS = 8, JAM_STEPS = 16;
+const jam = { type: "jam", grid: Array.from({ length: JAM_ROWS }, () => Array(JAM_STEPS).fill(null)), bpm: 110 };
+
 function leaveCall(ws) {
   if (!ws.inCall) return;
   ws.inCall = false;
@@ -107,11 +111,12 @@ wss.on("connection", (ws) => {
   ws.name = "anon";
   ws.inCall = false;
   sendCounts();
+  send(ws, jam);
 
   ws.on("message", (raw) => {
     let m;
     try { m = JSON.parse(raw); } catch { return; }
-    switch (m.type) {
+    switch (m?.type) { // m?. because "null" is valid JSON
       case "hello":
         if (typeof m.name !== "string") return;
         ws.name = m.name.slice(0, 24) || "anon";
@@ -121,6 +126,14 @@ wss.on("connection", (ws) => {
       case "chat":
         if (typeof m.text !== "string" || !m.text.trim()) return;
         broadcast({ type: "chat", from: ws.name, text: m.text.slice(0, 1000), at: Date.now() });
+        break;
+
+      case "jam":
+        if (m.clear === true) jam.grid.forEach((row) => row.fill(null));
+        else if (Number.isInteger(m.bpm) && m.bpm >= 60 && m.bpm <= 180) jam.bpm = m.bpm;
+        else if (Number.isInteger(m.row) && m.row >= 0 && m.row < JAM_ROWS && Number.isInteger(m.step) && m.step >= 0 && m.step < JAM_STEPS && typeof m.on === "boolean") jam.grid[m.row][m.step] = m.on ? ws.name : null;
+        else return;
+        broadcast(jam);
         break;
 
       case "join-call": {

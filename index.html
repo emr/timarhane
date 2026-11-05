@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.66">
+<meta name="app-version" content="2026-10-30.67">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -311,6 +311,26 @@
   #exNote { color: var(--muted); font-size: 12px; margin-top: .7rem; }
   #exMeBal, #exCoins { cursor: pointer; }
   /* ---- end Exchange CSS ---- */
+  /* ---- Jam (kanban #94): CSS ---- */
+  #jamPanel { position: fixed; inset: 0; z-index: 45; background: var(--overlay); display: flex; align-items: center; justify-content: center; }
+  #jamPanel[hidden] { display: none; }
+  #jamBox { background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 14px; padding: .8rem; width: min(760px, 98vw); max-height: 94vh; overflow: auto; box-sizing: border-box; display: flex; flex-direction: column; gap: .5rem; }
+  #jamBox .jamHead, #jamBox .jamBar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+  #jamBox .jamHead h3 { margin: 0; flex: 1; }
+  #jamBox .jamHead button, #jamBox .jamBar button { width: auto; padding: .4rem .7rem; }
+  #jamBox .jamBar label { flex: 1; min-width: 150px; display: flex; align-items: center; gap: .4rem; font-size: 13px; white-space: nowrap; }
+  #jamBox .jamBar input { flex: 1; min-width: 0; }
+  #jamGrid { display: grid; grid-template-columns: 2.4rem repeat(16, minmax(0, 1fr)); gap: 2px; user-select: none; -webkit-user-select: none; }
+  #jamGrid .jamLabel { font-size: 11px; color: var(--muted); align-self: center; }
+  #jamGrid button.jamCell { all: unset; box-sizing: border-box; height: 32px; border: 1px solid var(--border); border-radius: 3px; background: var(--input); cursor: pointer; touch-action: manipulation; }
+  #jamGrid button.jamCell.beat { background: var(--btn); }
+  #jamGrid button.jamCell.now { outline: 2px solid var(--fg); outline-offset: -2px; }
+  #jamGrid.off { opacity: .4; }
+  #jamLegend { font-size: 12px; display: flex; flex-wrap: wrap; gap: .6rem; }
+  #jamLegend:empty, #jamNote:empty { display: none; }
+  #jamNote { font-size: 13px; color: var(--warn); }
+  @media (max-width: 500px) { #jamBox { padding: .5rem; } #jamGrid { grid-template-columns: 1.9rem repeat(16, minmax(0, 1fr)); } #jamGrid button.jamCell { height: 36px; } }
+  /* ---- end Jam CSS ---- */
   /* ---- Arcade (kanban #79): CSS ---- */
   #arcPanel { position: fixed; inset: 0; z-index: 45; background: var(--overlay); display: flex; align-items: center; justify-content: center; }
   #arcPanel[hidden], #arcBox [hidden] { display: none !important; }
@@ -499,7 +519,7 @@
 </div>
 <div id="chatcol">
 <div id="log"></div>
-<form id="f"><input id="t" autocomplete="off" placeholder="Say something" autofocus><button>Send</button><button type="button" id="imgBtn" title="Send an image to everyone in the call (or paste one into the message box)">🖼️ Image</button><div class="row2"><button type="button" id="giftBtn">🎁 Gift</button><button type="button" id="sfxBtn">🔊 Sound</button><button type="button" id="jukeBtn" title="Play a YouTube song for everyone (5 coins)">🎵 Jukebox</button><button type="button" id="nudgeBtn" title="Shake everyone's screen (like MSN)">📳 Nudge</button><button type="button" id="marketBtn">🛒 Market</button><button type="button" id="invBtn">🎒 Inventory<span id="invBadge"></span></button><button type="button" id="gameBtn">🎮 Games</button><button type="button" id="bankBtn">🏛️ Bank</button><span id="coins" title="Your coins"></span><input type="file" id="imgFile" accept="image/*" hidden></div></form>
+<form id="f"><input id="t" autocomplete="off" placeholder="Say something" autofocus><button>Send</button><button type="button" id="imgBtn" title="Send an image to everyone in the call (or paste one into the message box)">🖼️ Image</button><div class="row2"><button type="button" id="giftBtn">🎁 Gift</button><button type="button" id="sfxBtn">🔊 Sound</button><button type="button" id="jukeBtn" title="Play a YouTube song for everyone (5 coins)">🎵 Jukebox</button><button type="button" id="jamBtn" title="Make music together">🎹 Jam</button><button type="button" id="nudgeBtn" title="Shake everyone's screen (like MSN)">📳 Nudge</button><button type="button" id="marketBtn">🛒 Market</button><button type="button" id="invBtn">🎒 Inventory<span id="invBadge"></span></button><button type="button" id="gameBtn">🎮 Games</button><button type="button" id="bankBtn">🏛️ Bank</button><span id="coins" title="Your coins"></span><input type="file" id="imgFile" accept="image/*" hidden></div></form>
 <div id="sfxPanel" hidden></div>
 <div id="jukePanel" hidden><input id="jukeUrl" autocomplete="off" placeholder="Paste a YouTube link"><button type="button" id="jukePlay">🎵 Play · 5 🪙</button></div>
 <div id="marketPanel" hidden>
@@ -1121,6 +1141,9 @@
           break;
         case "peer-left":
           removePeer(m.id);
+          break;
+        case "jam":
+          jamApply(m);
           break;
         case "signal":
           // Handle signals one at a time so offers, answers and candidates stay in order.
@@ -3474,6 +3497,126 @@
   addEventListener("DOMContentLoaded", () => $("meCoins").after(meBank)); // right after the wallet, before WST and ⚙️
   addEventListener("storage", (e) => { if (e.key === "bank" || e.key === "bankTerms") paintBank(); });
   bankTick(); setInterval(bankTick, 5000);
+  // ---- Jam (kanban #94): JS ----
+  // 🎹 Shared step sequencer. server.js keeps one pattern in memory and sends all of it (a "jam" message) to everyone on
+  // every change and to each new connection, so jam stays null only on a server without this feature. Sound is synthesized
+  // locally with Web Audio: each browser plays the pattern on its own clock.
+  const JAM_ROWS = [["A", 440], ["G", 392], ["E", 329.63], ["D", 293.66], ["C", 261.63], ["Hat"], ["Snare"], ["Kick"]], JAM_STEPS = 16;
+  let jam = null, jamCtx = null, jamOut = null, jamTimer = null, jamNext = 0, jamPos = 0, jamTempoBusy = false;
+  const jamPanel = Object.assign(document.createElement("div"), { id: "jamPanel", hidden: true });
+  jamPanel.innerHTML = `<div id="jamBox" role="dialog" aria-label="Jam">
+    <div class="jamHead"><h3>🎹 Jam</h3><button type="button" id="jamClose" title="Close (the music keeps playing until you press Stop)">✖</button></div>
+    <div class="jamBar"><button type="button" id="jamPlayBtn">▶ Play</button><label>Tempo <input type="range" id="jamTempo" min="60" max="180" step="1" value="110"> <span id="jamBpm">110</span></label><button type="button" id="jamClear">🧹 Clear</button><button type="button" id="jamSave" title="Download 4 loops as a WAV file">💾 WAV</button></div>
+    <div id="jamNote"></div><div id="jamGrid" class="off"></div><div id="jamLegend"></div></div>`;
+  document.body.append(jamPanel);
+  const jamCells = JAM_ROWS.map(([label], r) => {
+    $("jamGrid").append(Object.assign(document.createElement("div"), { className: "jamLabel", textContent: label }));
+    return Array.from({ length: JAM_STEPS }, (_, s) => {
+      const c = Object.assign(document.createElement("button"), { type: "button", className: "jamCell" + (s % 4 === 0 ? " beat" : "") });
+      c.dataset.r = r; c.dataset.s = s;
+      $("jamGrid").append(c);
+      return c;
+    });
+  });
+  function jamNote() { $("jamNote").textContent = jam ? "" : "The jam isn't available yet: the server needs an update. Try again in a little while."; }
+  function jamApply(m) { // m comes from our server, which validates it; names only ever reach textContent and title
+    jam = m;
+    const names = new Set();
+    jamCells.forEach((row, r) => row.forEach((c, s) => {
+      const by = jam.grid[r]?.[s];
+      if (by) names.add(by);
+      c.style.background = by ? nameColor(by) : "";
+      c.title = by ? `${JAM_ROWS[r][0]} · ${by}` : "";
+    }));
+    $("jamLegend").replaceChildren(...[...names].sort().map((n) => Object.assign(document.createElement("span"), { textContent: "■ " + n, style: `color:${nameColor(n)}` })));
+    if (!jamTempoBusy) { $("jamTempo").value = jam.bpm; $("jamBpm").textContent = jam.bpm; }
+    $("jamGrid").classList.remove("off");
+    jamNote();
+  }
+  function jamBus(ctx) { const c = ctx.createDynamicsCompressor(); c.connect(ctx.destination); return c; }
+  function jamSound(ctx, out, r, t) {
+    const [label, freq] = JAM_ROWS[r], g = ctx.createGain();
+    g.connect(out);
+    const env = (v, len) => { g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.001, t + len); return t + len; };
+    if (freq || label === "Kick") {
+      const o = ctx.createOscillator();
+      o.type = freq ? "triangle" : "sine";
+      o.frequency.setValueAtTime(freq || 150, t);
+      if (!freq) o.frequency.exponentialRampToValueAtTime(45, t + 0.12);
+      o.connect(g); o.start(t); o.stop(freq ? env(0.3, 0.35) : env(0.9, 0.25));
+    } else {
+      if (!ctx.jamNoise) { ctx.jamNoise = ctx.createBuffer(1, ctx.sampleRate / 2, ctx.sampleRate); ctx.jamNoise.getChannelData(0).forEach((_, i, d) => { d[i] = Math.random() * 2 - 1; }); }
+      const n = ctx.createBufferSource(), f = ctx.createBiquadFilter();
+      const hat = label === "Hat";
+      n.buffer = ctx.jamNoise; f.type = "highpass"; f.frequency.value = hat ? 7000 : 1200;
+      n.connect(f); f.connect(g); n.start(t); n.stop(hat ? env(0.25, 0.05) : env(0.5, 0.16));
+    }
+  }
+  function jamAudio() {
+    jamCtx ??= new (window.AudioContext || window.webkitAudioContext)();
+    jamOut ??= jamBus(jamCtx);
+    if (jamCtx.state === "suspended") jamCtx.resume().catch(() => {});
+    return jamCtx;
+  }
+  function jamShow(s) { jamCells.forEach((row) => row.forEach((c, i) => c.classList.toggle("now", i === s))); }
+  function jamTick() {
+    const now = jamCtx.currentTime;
+    if (jamNext < now) jamNext = now + 0.02; // fell behind (a throttled background tab): skip ahead instead of bursting
+    while (jamNext < now + 0.2) {
+      const s = jamPos;
+      for (let r = 0; r < JAM_ROWS.length; r++) if (jam.grid[r]?.[s]) jamSound(jamCtx, jamOut, r, jamNext);
+      setTimeout(() => { if (jamTimer) jamShow(s); }, (jamNext - now) * 1000);
+      jamPos = (s + 1) % JAM_STEPS;
+      jamNext += 15 / jam.bpm; // one step is a 16th note
+    }
+  }
+  function jamStop() {
+    clearInterval(jamTimer); jamTimer = null; jamShow(-1);
+    $("jamPlayBtn").textContent = "▶ Play"; $("jamBtn").textContent = "🎹 Jam";
+  }
+  $("jamPlayBtn").onclick = () => {
+    if (jamTimer) return jamStop();
+    if (!jam) return jamNote();
+    jamAudio();
+    jamPos = 0; jamNext = jamCtx.currentTime + 0.05;
+    jamTimer = setInterval(jamTick, 50); jamTick();
+    $("jamPlayBtn").textContent = "⏹ Stop"; $("jamBtn").textContent = "🎹 Jam ▶";
+  };
+  $("jamGrid").onclick = (e) => {
+    const c = e.target.closest(".jamCell");
+    if (!c || !jam) return jamNote();
+    if (ws?.readyState !== 1) { $("jamNote").textContent = "Not connected, try again in a moment."; return; }
+    const r = Number(c.dataset.r), s = Number(c.dataset.s), on = !jam.grid[r][s];
+    if (on) { jamAudio(); jamSound(jamCtx, jamOut, r, jamCtx.currentTime); } // hear the note you just placed
+    send({ type: "jam", row: r, step: s, on });
+  };
+  $("jamTempo").oninput = () => { jamTempoBusy = true; $("jamBpm").textContent = $("jamTempo").value; };
+  $("jamTempo").onchange = () => { jamTempoBusy = false; send({ type: "jam", bpm: Number($("jamTempo").value) }); };
+  $("jamClear").onclick = () => { if (jam && confirm("Clear the pattern for everyone?")) send({ type: "jam", clear: true }); };
+  async function jamRender(loops = 4) { // the pattern as 16-bit mono WAV bytes
+    const rate = 44100, step = 15 / jam.bpm, ctx = new OfflineAudioContext(1, Math.ceil((JAM_STEPS * loops * step + 0.5) * rate), rate), out = jamBus(ctx);
+    for (let i = 0; i < JAM_STEPS * loops; i++) for (let r = 0; r < JAM_ROWS.length; r++) if (jam.grid[r]?.[i % JAM_STEPS]) jamSound(ctx, out, r, i * step);
+    const pcm = (await ctx.startRendering()).getChannelData(0), v = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+    const tag = (at, str) => [...str].forEach((ch, i) => v.setUint8(at + i, ch.charCodeAt(0)));
+    tag(0, "RIFF"); v.setUint32(4, 36 + pcm.length * 2, true); tag(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); tag(36, "data"); v.setUint32(40, pcm.length * 2, true);
+    pcm.forEach((x, i) => v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x)) * 32767, true));
+    return new Blob([v], { type: "audio/wav" });
+  }
+  $("jamSave").onclick = async () => {
+    if (!jam) return jamNote();
+    if (!jam.grid.some((row) => row.some(Boolean))) { $("jamNote").textContent = "Nothing to save yet: place some notes first."; return; }
+    $("jamNote").textContent = "";
+    const url = URL.createObjectURL(await jamRender());
+    Object.assign(document.createElement("a"), { href: url, download: "jam.wav" }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  };
+  const jamHide = () => { jamPanel.hidden = true; };
+  $("jamBtn").onclick = () => { jamPanel.hidden = !jamPanel.hidden; jamNote(); };
+  $("jamClose").onclick = jamHide;
+  jamPanel.addEventListener("click", (e) => { if (e.target === jamPanel) jamHide(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") jamHide(); });
+  // ---- end Jam JS ----
   // ---- Arcade (kanban #79): JS ----
   // 🕹️ Arcade: third-party browser games vendored under games/ and served by server.js at /games/<path>.
   // Each game runs in <iframe sandbox="allow-scripts allow-pointer-lock"> WITHOUT allow-same-origin: the game gets an
