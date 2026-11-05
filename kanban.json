@@ -646,5 +646,11 @@
   "title": "arkaya çok subtle background müzikler ekle. müzik çalmazken arkada çalsın düşük seste rahatsız etmesin ama kapatıp açabilelim. farklı genre'lar olsun radio gibi değiştirebilelim",
   "by": "hasan",
   "status": "todo"
+ },
+ {
+  "id": 109,
+  "title": "ses degistirme ozelligi gelsin, kareoke gibi",
+  "by": "ak",
+  "status": "todo"
  }
 ]
