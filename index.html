@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.88">
+<meta name="app-version" content="2026-10-30.89">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tımarhane</title>
 <style>
@@ -91,6 +91,7 @@
   #radioBox { flex-basis: 100%; display: flex; align-items: center; gap: .25rem; min-width: 0; }
   #radioName { min-width: 4.8em; text-align: center; font-size: 12px; white-space: nowrap; }
   #radioVol { width: 64px; min-width: 0; flex: 0 1 64px; }
+  #radioBy { min-width: 0; font-size: 11px; opacity: .7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #marketPanel, #econPanel, #gamePanel { position: fixed; inset: 0; z-index: 40; background: var(--overlay); display: flex; align-items: center; justify-content: center; }
   #marketPanel[hidden], #econPanel[hidden], #gamePanel[hidden] { display: none; }
   #invPanel { position: fixed; inset: 0; z-index: 40; background: var(--overlay); display: flex; align-items: center; justify-content: center; } #invPanel[hidden] { display: none; }
@@ -762,7 +763,7 @@
 </div>
 <div id="chatcol">
 <div id="log"></div>
-<form id="f"><input id="t" autocomplete="off" placeholder="Say something" autofocus><button>Send</button><button type="button" id="imgBtn" title="Send an image to everyone in the call (or paste one into the message box)">🖼️ Image</button><div class="row2"><button type="button" id="giftBtn">🎁 Gift</button><button type="button" id="sfxBtn">🔊 Sound</button><button type="button" id="jukeBtn" title="Play a YouTube song for everyone (5 coins)">🎵 Jukebox</button><button type="button" id="jamBtn" title="Make music together">🎹 Jam</button><button type="button" id="nudgeBtn" title="Shake everyone's screen (like MSN)">📳 Nudge</button><button type="button" id="marketBtn">🛒 Market</button><button type="button" id="invBtn">🎒 Inventory<span id="invBadge"></span></button><button type="button" id="gameBtn">🎰 Casino</button><button type="button" id="bankBtn">🏛️ Bank</button><button type="button" id="mystBtn">🔮 Do not press</button><span id="coins" title="Your coins"></span><input type="file" id="imgFile" accept="image/*" hidden></div></form>
+<form id="f"><input id="t" autocomplete="off" placeholder="Say something" autofocus><button>Send</button><button type="button" id="imgBtn" title="Send an image to everyone in the call (or paste one into the message box)">🖼️ Image</button><div class="row2"><button type="button" id="sfxBtn">🔊 Sound</button><button type="button" id="giftBtn">🎁 Gift</button><button type="button" id="jukeBtn" title="Play a YouTube song for everyone (5 coins)">🎵 Jukebox</button><button type="button" id="jamBtn" title="Make music together">🎹 Jam</button><button type="button" id="nudgeBtn" title="Shake everyone's screen (like MSN)">📳 Nudge</button><button type="button" id="marketBtn">🛒 Market</button><button type="button" id="invBtn">🎒 Inventory<span id="invBadge"></span></button><button type="button" id="gameBtn">🎰 Casino</button><button type="button" id="bankBtn">🏛️ Bank</button><button type="button" id="mystBtn">🔮 Do not press</button><span id="coins" title="Your coins"></span><input type="file" id="imgFile" accept="image/*" hidden></div></form>
 <div id="sfxPanel" hidden></div>
 <div id="jukePanel" hidden><input id="jukeUrl" autocomplete="off" placeholder="Paste a YouTube link"><button type="button" id="jukePlay">🎵 Play · 5 🪙</button></div>
 <div id="marketPanel" hidden>
@@ -952,6 +953,7 @@
   // ---- kanban #121: a small version label, and a "What's new" note once after reloading onto a newer version than this browser last saw.
   // A browser that has a saved name but no seenVersion was here before this feature, so it gets the note too; only a truly new browser sees nothing.
   const WHATS_NEW = [ // newest first; the text is content, so it stays in Turkish like the chat announcements
+    { v: "2026-10-30.89", text: "📻 Radyo artık tek yayın: herkes aynı şeyi duyar, türü değiştiren herkes için değiştirir. Açıp kapamak ve ses seviyesi yine sende. 🔊 Sound düğmesi de en başa geçti." },
     { v: "2026-10-30.88", text: "🎰 Oyunlar bölümünün adı artık Casino, çünkü oradaki her şey kumar. 📞 Ses efektlerine çevirmeli bağlantı sesi geldi. Köşedeki küçük sürüm numarası ve bu not da yeni." },
     { v: "2026-10-30.87", text: "🎲 Casino sonuçlarını artık sunucu belirliyor: slot, yazı-tura, zar, blackjack, Jackpot ve el koyma oylamaları." },
     { v: "2026-10-30.86", text: "🤝 Borç: Bank panelinden online birinden coin iste. Kim kime borçlu, herkes görsün." },
@@ -1672,6 +1674,7 @@
       roomHide();
       statusEl.textContent = "connected";
       send({ type: "hello", name, token: ecoToken });
+      rShared = false; // until this server says it has a broadcast; an old server never does, and the radio stays local
       ecoWatch();
       joinBtn.disabled = false;
       if (!inCall && !kickedOut) joinCall(); // everyone joins the call as soon as the page opens
@@ -1694,6 +1697,9 @@
           break;
         case "wallet":
           ecoApply(m);
+          break;
+        case "radio":
+          rRecv(m);
           break;
         case "debts":
           loanApply(m);
@@ -2337,11 +2343,16 @@
   }), muteBtn, annBtn);
   $("sfxBtn").onclick = () => { audio(); sfxPanel.hidden = !sfxPanel.hidden; };
 
-  // ---- 📻 radio (kanban #108): quiet generative background music, local to this browser. Its own AudioContext goes only to the speakers:
+  // ---- 📻 radio (kanban #108, #119): quiet generative background music, one broadcast for everyone: the server holds the genre, seed and start time,
+  // and every page derives the same notes from them and the server's clock (an old server has none: then a local seed). Its own AudioContext goes only to the speakers:
   // nothing is sent, and it never joins the mic path. On by default, but silent until the first real click/key, then it fades in slowly.
   // Faded out while a song, a playing film or the Jam is on, ducked for announcements, lower in a call. Notes are scheduled at most 4 s ahead.
-  const rF = (m) => 440 * 2 ** ((m - 69) / 12), rPick = (a) => a[Math.random() * a.length | 0], rChance = (p) => Math.random() < p;
+  const rF = (m) => 440 * 2 ** ((m - 69) / 12), rPick = (a) => a[rRnd() * a.length | 0], rChance = (p) => rRnd() < p;
+  let rRnd = Math.random; // the seeded generator of the session being scheduled
+  const rRng = (a) => () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; // mulberry32
   function rTone(s, type, f, t, dur, vol, atk = 0.02, rel = 0.4, vib = 0) {
+    if (s.dry) return; // catching up to the broadcast position: the dice roll, nothing sounds
+    t += s.off; // broadcast seconds to this AudioContext's clock
     const o = s.ctx.createOscillator(), g = s.ctx.createGain(), end = t + atk + dur + rel;
     o.type = type; o.frequency.value = f;
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + atk); g.gain.setValueAtTime(vol, t + atk + dur); g.gain.linearRampToValueAtTime(0, end);
@@ -2353,6 +2364,8 @@
     }
   }
   function rNoise(s, t, vol, freq, rel) { // a soft brush or tick
+    if (s.dry) return;
+    t += s.off;
     const c = s.ctx;
     if (!c.rNoiseBuf) { c.rNoiseBuf = c.createBuffer(1, c.sampleRate, c.sampleRate); const d = c.rNoiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
     const n = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
@@ -2370,7 +2383,7 @@
   const RADIO = [
     { name: "Lo-fi", lp: 1700, trim: 0.85, play(s, t, n) {
       const i = n % 16, b = 0.43, T = t + (n % 2 ? 0.05 : 0);
-      if (n % 64 === 0) { s.beat = n === 0 || rChance(0.75); s.dense = 0.05 + Math.random() * 0.15; if (rChance(0.25)) s.key = rPick([-2, 0, 0, 3]); }
+      if (n % 64 === 0) { s.beat = n === 0 || rChance(0.75); s.dense = 0.05 + rRnd() * 0.15; if (rChance(0.25)) s.key = rPick([-2, 0, 0, 3]); }
       if (i === 0) { rChord(s, "triangle", rWalk(s, R_LOFI), t, 2.6, 0.045, 0.08, 1.4, 0.012); rTone(s, "sine", rF(s.c[0] - 12 + s.key), t, 1.1, 0.1, 0.03, 0.5); }
       if (s.beat) {
         if (i === 0 || (i === 10 && rChance(0.7))) rTone(s, "sine", 62, t, 0.02, 0.13, 0.012, 0.2);
@@ -2385,8 +2398,8 @@
       const c = rWalk(s, R_AIR);
       rChord(s, "sine", c, t, 4, 0.05, 4, 6, 0.4);
       c.forEach((m) => rTone(s, "triangle", rF(m + s.key) * 1.003, t + 0.6, 3, 0.012, 4, 6));
-      if (rChance(0.5)) rTone(s, "sine", rF(rPick(c) + 24 + s.key), t + 2 + Math.random() * 4, 0.1, 0.012, 0.05, 3.5);
-      return 7 + Math.random() * 4;
+      if (rChance(0.5)) rTone(s, "sine", rF(rPick(c) + 24 + s.key), t + 2 + rRnd() * 4, 0.1, 0.012, 0.05, 3.5);
+      return 7 + rRnd() * 4;
     } },
     { name: "Soft jazz", lp: 1900, trim: 0.65, play(s, t, n) {
       const i = n % 4, b = 0.78;
@@ -2399,7 +2412,7 @@
     { name: "Anatolian", lp: 1400, trim: 0.85, play(s, t) {
       const root = 146.83, cents = (k) => root * 2 ** (R_MAKAM[s.mode][k] / 1200); // an improvising line over a drone; no existing tune
       if (t >= s.drone) { s.drone = t + 9; rTone(s, "triangle", root / 2, t, 8, 0.06, 3, 4); rTone(s, "sine", root * 0.75, t + 1, 7, 0.03, 3, 4); }
-      if (++s.left > 16 + (s.key & 7)) { s.left = 0; s.key = Math.random() * 8 | 0; if (rChance(0.4)) s.mode ^= 1; s.at = rPick([0, 4]); return 3 + Math.random() * 3; } // breath between phrases
+      if (++s.left > 16 + (s.key & 7)) { s.left = 0; s.key = rRnd() * 8 | 0; if (rChance(0.4)) s.mode ^= 1; s.at = rPick([0, 4]); return 3 + rRnd() * 3; } // breath between phrases
       if (rChance(0.15)) return rPick([0.6, 1.2]);
       s.at = Math.max(0, Math.min(7, s.at + rPick([-2, -1, -1, 1, 1, 2])));
       const d = rPick([0.5, 0.8, 0.8, 1.3, 2.2]);
@@ -2427,14 +2440,31 @@
     lfo.frequency.value = 0.017; d.gain.value = g.lp * 0.25; lfo.connect(d); d.connect(lp.frequency); lfo.start();
     bus.gain.setValueAtTime(0, t); bus.gain.linearRampToValueAtTime(g.trim, t + 1.5);
     bus.connect(lp); lp.connect(out);
-    return { ctx, g, in: bus, n: 0, t: t + 0.05, key: 0, c: null, at: 2, mode: 0, left: 0, drone: 0, beat: true, dense: 0.1,
+    return { ctx, g, in: bus, off: null, seg: -1, t: 0, dry: false,
       stop() { bus.gain.cancelScheduledValues(ctx.currentTime); bus.gain.setTargetAtTime(0, ctx.currentTime, 0.4); setTimeout(() => { lfo.stop(); lfo.disconnect(); lp.disconnect(); }, 3000); } };
   }
-  const rPump = (s, until) => { while (s.t < until) s.t += s.g.play(s, s.t, s.n++); };
+  // The music restarts its dice every R_SEG seconds of the broadcast, so a page joining late only has to replay one segment silently, not hours.
+  const R_SEG = 600;
+  function rSeg(s, seg) {
+    rRnd = rRng(rSeed + Math.imul(seg + 1, 0x9E3779B1));
+    Object.assign(s, { seg, t: seg * R_SEG, n: 0, key: 0, c: null, at: 2, mode: 0, left: 0, drone: 0, beat: true, dense: 0.1, rnd: rRnd });
+  }
+  function rPump(s, now, until) { // now and until are in broadcast seconds; anything before now runs dry
+    const seg = Math.max(0, Math.floor(now / R_SEG));
+    if (seg > s.seg) rSeg(s, seg);
+    rRnd = s.rnd;
+    while (s.t < until) {
+      if (s.t >= (s.seg + 1) * R_SEG) rSeg(s, s.seg + 1);
+      s.dry = s.t < now;
+      s.t += s.g.play(s, s.t, s.n++);
+    }
+  }
   const rStored = Number(localStorage.getItem("radioVol"));
   let rOn = localStorage.getItem("radioOn") !== "0", rI = Math.max(0, RADIO.findIndex((g) => g.name === localStorage.getItem("radioGenre")));
   let rVol = localStorage.getItem("radioVol") !== null && rStored >= 0 && rStored <= 100 ? rStored : 40; // slider 0-100; level is its square
   let rCtx = null, rBus = null, rS = null, rGoal = 0, rIdle = 0, rGest = false, rTimer = 0;
+  let rShared = false, rSeed = Math.random() * 2 ** 31 | 0, rStart = Date.now(), rSkew = 0, rWho = ""; // rSkew: server clock minus this device's
+  const rPos = () => (Date.now() + rSkew - rStart) / 1000; // where the broadcast is now, in seconds
   const rMusicOn = () => !!juke || !!jamTimer || (!$("cinema").hidden && [1, 3].includes(ytPlayer?.getPlayerState?.()));
   const rLevel = () => !rOn || sfxMuted || rMusicOn() ? 0 : (rVol / 100) ** 2 * (inCall ? 0.4 : 1) * (annBusy ? 0.1 : 1);
   function rSync(tc) {
@@ -2455,22 +2485,34 @@
     }
     if (!want) { if (rCtx.state === "running" && ++rIdle > 6) rCtx.suspend().catch(() => {}); return; } // faded out: no scheduling, no CPU
     if (rCtx.state !== "running") { rCtx.resume().catch(() => {}); return; }
-    if (rS.t < now) rS.t = now + 0.05; // fell behind (a throttled background tab): skip ahead instead of bursting
-    rPump(rS, now + 4);
+    const b = rPos(), off = now - b;
+    if (rS.off === null || Math.abs(off - rS.off) > 0.25) rS.off = off; // kept steady: small clock jitter must not shift the notes
+    rPump(rS, b, b + 4); // fell behind (just joined, resumed, a throttled tab): runs dry up to the present instead of bursting
   }
   const radioBox = document.createElement("div");
   radioBox.id = "radioBox";
-  radioBox.innerHTML = `<button type="button" id="radioOn"></button><button type="button" id="radioPrev" aria-label="Previous genre" title="Previous genre">◀</button><span id="radioName"></span><button type="button" id="radioNext" aria-label="Next genre" title="Next genre">▶</button><input type="range" id="radioVol" min="0" max="100" step="1" aria-label="Radio volume" title="Radio volume">`;
-  sfxPanel.append(radioBox);
+  radioBox.innerHTML = `<button type="button" id="radioOn"></button><button type="button" id="radioPrev" aria-label="Previous genre" title="Previous genre, for everyone">◀</button><span id="radioName"></span><button type="button" id="radioNext" aria-label="Next genre" title="Next genre, for everyone">▶</button><input type="range" id="radioVol" min="0" max="100" step="1" aria-label="Radio volume" title="Radio volume"><span id="radioBy"></span>`;
+  sfxPanel.prepend(radioBox);
   function rPaint() {
     $("radioOn").textContent = !rOn ? "📻 Radio off" : sfxMuted ? "📻 Radio muted" : "📻 Radio on";
-    $("radioOn").title = rOn && sfxMuted ? "Silent while Sounds is off" : "Quiet background music, only on this device. It waits while a song, film or Jam plays.";
+    $("radioOn").title = rOn && sfxMuted ? "Silent while Sounds is off" : (rShared ? "One quiet broadcast for everyone; on/off and volume are yours." : "Quiet background music, only on this device.") + " It waits while a song, film or Jam plays.";
     $("radioName").textContent = RADIO[rI].name;
+    $("radioBy").textContent = rWho && "by " + rWho;
   }
+  function rRestart() { if (rS) { rS.stop(); rS = rSession(rCtx, rBus.comp, rI); rSync(); } }
   function rTune(d) {
-    rI = (rI + d + RADIO.length) % RADIO.length;
-    localStorage.setItem("radioGenre", RADIO[rI].name); rPaint();
-    if (rS) { rS.stop(); rS = rSession(rCtx, rBus.comp, rI); rSync(); }
+    const i = (rI + d + RADIO.length) % RADIO.length;
+    if (rShared) return send({ type: "radio", g: RADIO[i].name }); // nothing changes here until the server says so, for everyone at once
+    rI = i; rSeed = Math.random() * 2 ** 31 | 0; rStart = Date.now() + rSkew; rWho = "";
+    localStorage.setItem("radioGenre", RADIO[rI].name); rPaint(); rRestart();
+  }
+  function rRecv(m) { // the server's broadcast: on connect and on every genre change
+    const i = RADIO.findIndex((g) => g.name === m.g);
+    if (i < 0 || !Number.isFinite(m.seed) || !Number.isFinite(m.start) || !Number.isFinite(m.now)) return;
+    const changed = i !== rI || m.seed !== rSeed || m.start !== rStart;
+    rShared = true; rSkew = m.now - Date.now(); rWho = m.by || ""; rI = i; rSeed = m.seed; rStart = m.start;
+    rPaint();
+    if (changed) rRestart();
   }
   $("radioPrev").onclick = () => rTune(-1);
   $("radioNext").onclick = () => rTune(1);

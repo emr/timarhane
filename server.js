@@ -93,6 +93,13 @@ const JAM_LABELS = new Set(["Original", "Earlier", "Groove", "Harmony", "Clean"]
 const jamValidSet = (set) => Array.isArray(set) && set.length === JAM_ROWS && set.every((row) => Array.isArray(row) && row.length === JAM_STEPS
   && row.every((c) => c === null || c === true || (typeof c === "string" && c.length >= 1 && c.length <= 24)));
 
+// Radio (kanban #119): one broadcast, in memory only. Pages derive the notes from the genre, seed, start and our clock; a restart just starts a new one.
+const RADIO_GENRES = new Set(["Lo-fi", "Ambient", "Soft jazz", "Anatolian", "Lullaby"]);
+const RADIO_GAP_MS = 2000; // the most often anyone can change it, across all sockets
+const RADIO_LEAD_MS = 500; // a new genre starts just ahead, so every page catches its first notes
+const radio = { type: "radio", g: "Lo-fi", seed: randomInt(2 ** 31), start: Date.now(), by: null };
+let radioAt = 0;
+
 // Wobble Brawl (kanban #104): a stateless relay. Each browser simulates its own stick figure and reports it here;
 // we validate, size-limit and rate-limit, then pass it on. Nothing is stored; only a per-socket "in a round" flag.
 const BB_KINDS = new Set(["open", "join", "lobby", "start", "pos", "bonk", "out", "leave"]);
@@ -784,6 +791,7 @@ wss.on("connection", (ws, req) => {
   ws.inCall = false;
   sendCounts();
   send(ws, jam);
+  send(ws, { ...radio, now: Date.now() });
   send(ws, debtsMsg(null));
   send(ws, { type: "brawl", k: "id", id: ws.id }); // lets the client know its own id (and that this server knows Wobble Brawl)
 
@@ -823,6 +831,15 @@ wss.on("connection", (ws, req) => {
         else return;
         broadcast(jam);
         break;
+
+      case "radio": {
+        const now = Date.now();
+        if (!RADIO_GENRES.has(m.g) || m.g === radio.g || now - radioAt < RADIO_GAP_MS) return;
+        radioAt = now;
+        Object.assign(radio, { g: m.g, seed: randomInt(2 ** 31), start: now + RADIO_LEAD_MS, by: ws.name });
+        broadcast({ ...radio, now });
+        break;
+      }
 
       case "brawl": {
         if (!m || typeof m !== "object" || raw.length > 900) return;
