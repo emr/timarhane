@@ -556,5 +556,11 @@
   "title": "Gifts that are sent should go inventories of recipients so people can sell to make coins.",
   "by": "Amat",
   "status": "todo"
+ },
+ {
+  "id": 94,
+  "title": "3-4 kişi beraber müzik yapabileceğimiz bir uygulama: basit olsun, kolayca editleyip müzik haline getirebilelim, herkesin katkısı olabilsin",
+  "by": "hasan",
+  "status": "todo"
  }
 ]
