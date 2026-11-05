@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.83">
+<meta name="app-version" content="2026-10-30.84">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tımarhane</title>
 <style>
@@ -571,8 +571,144 @@
   html.msn.msn-dark #metin .mname { color: #ffd27a; text-shadow: 0 1px 3px #000, 0 0 6px #000; }
 </style>
 <!-- ===== end MSN theme CSS ===== -->
+<style id="guestRoomCss">
+  #guestRoom { position: fixed; inset: 0; z-index: 100000; display: flex; flex-direction: column; align-items: center; overflow: hidden; background: #f3e3c4; color: #4a2a14; font-family: Georgia, "Times New Roman", serif; }
+  #guestRoom[hidden] { display: none; }
+  #grText { position: relative; z-index: 1; flex: none; box-sizing: border-box; max-width: min(520px, calc(100% - 24px)); margin: 12px 12px 4px; padding: 10px 16px; text-align: center; background: #fff8e8f2; border: 2px solid #b8893f; border-radius: 14px; box-shadow: 0 2px 8px #4a2a1440; }
+  #grTitle { font-size: 21px; font-weight: bold; line-height: 1.2; color: #7c1d2b; }
+  #grSub { font-size: 14px; line-height: 1.3; margin-top: 4px; }
+  #grRetry { font-size: 14px; font-style: italic; margin-top: 4px; color: #6b3d1c; }
+  #grScene { flex: 1 1 0; min-height: 0; width: 100%; display: block; overflow: visible; }
+  @media (prefers-reduced-motion: no-preference) {
+    .grSteam { animation: grSteam 3s ease-in-out infinite; }
+    .grSteam.b { animation-delay: -1s; } .grSteam.c { animation-delay: -2s; }
+    #grPend { transform-origin: 110px 140px; animation: grPend 2s ease-in-out infinite alternate; }
+    #grRetry { animation: grPulse 1.6s ease-in-out infinite alternate; }
+  }
+  @keyframes grSteam { 0% { opacity: 0; transform: translateY(8px); } 45% { opacity: .85; } 100% { opacity: 0; transform: translateY(-12px); } }
+  @keyframes grPend { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }
+  @keyframes grPulse { from { opacity: 1; } to { opacity: .55; } }
+</style>
 </head>
 <body>
+<div id="guestRoom" role="status" hidden>
+  <div id="grText">
+    <div id="grTitle">Server is away, please have some tea</div>
+    <div id="grSub">Make yourself at home, it will be right back.</div>
+    <div id="grRetry">Reconnecting…</div>
+  </div>
+  <svg id="grScene" viewBox="0 0 640 760" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
+    <defs>
+      <pattern id="grWall" width="56" height="56" patternUnits="userSpaceOnUse"><rect width="56" height="56" fill="#f3e3c4"/><path d="M28 8c7 7 7 14 0 20c-7-6-7-13 0-20zM0 36c7 7 7 14 0 20c-7-6-7-13 0-20zM56 36c7 7 7 14 0 20c-7-6-7-13 0-20z" fill="#e8d2a8"/></pattern>
+      <pattern id="grFloor" width="80" height="32" patternUnits="userSpaceOnUse"><rect width="80" height="32" fill="#9a6232"/><rect width="80" height="15" fill="#a56c3a"/><path d="M30 0v15M70 16v16M0 15h80M0 31h80" stroke="#7d4c24" stroke-width="1.5"/></pattern>
+      <pattern id="grLace" width="12" height="12" patternUnits="userSpaceOnUse"><rect width="12" height="12" fill="#fffaf0"/><circle cx="6" cy="6" r="2.4" fill="#e3d3b4"/></pattern>
+      <pattern id="grScal" width="14" height="9" patternUnits="userSpaceOnUse"><circle cx="7" cy="0" r="7" fill="#fffaf0"/><circle cx="7" cy="2.5" r="1.6" fill="#e3d3b4"/></pattern>
+      <linearGradient id="grSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7b267"/><stop offset="1" stop-color="#fbe3b5"/></linearGradient>
+      <path id="grGl" d="M-11-44Q-11-30-6-22Q-11-12-9 0H9Q11-12 6-22Q11-30 11-44Z"/>
+      <g id="grGlass">
+        <ellipse cy="1" rx="19" ry="5" fill="#fff" stroke="#b5332a" stroke-width="2"/>
+        <use href="#grGl" fill="#ffffff66"/>
+        <path d="M-10.2-36Q-9.5-29-6-22Q-11-12-9 0H9Q11-12 6-22Q9.5-29 10.2-36Z" fill="#a8321a"/>
+        <use href="#grGl" fill="none" stroke="#fff" stroke-width="1.6"/>
+        <path d="M6-46L14-58" stroke="#c9ced2" stroke-width="2.5" stroke-linecap="round"/>
+      </g>
+      <g id="grCandy"><path d="M-8 0L-16-6V6ZM8 0L16-6V6Z" fill="currentColor"/><circle r="8.5" fill="currentColor"/><path d="M-5-3Q0-7 5-3" stroke="#fff" stroke-width="1.6" fill="none"/></g>
+      <g id="grDoily"><rect width="96" height="52" fill="url(#grLace)"/><rect y="52" width="98" height="9" fill="url(#grScal)"/></g>
+    </defs>
+    <rect x="-3000" y="-3000" width="6640" height="3540" fill="url(#grWall)"/>
+    <rect x="-3000" y="540" width="6640" height="24" fill="#6b3d1c"/>
+    <rect x="-3000" y="564" width="6640" height="1000" fill="url(#grFloor)"/>
+
+    <!-- wall: pendulum clock, Bosphorus picture, grandpa, evil eye -->
+    <g>
+      <rect x="66" y="56" width="88" height="192" rx="12" fill="#5a3212"/><path d="M66 68Q110 26 154 68Z" fill="#6b3d1c"/>
+      <circle cx="110" cy="102" r="33" fill="#fff8e8" stroke="#c9a14f" stroke-width="4"/>
+      <g fill="#4a2a14"><circle cx="110" cy="77" r="2.5"/><circle cx="135" cy="102" r="2.5"/><circle cx="110" cy="127" r="2.5"/><circle cx="85" cy="102" r="2.5"/></g>
+      <line id="grHour" x1="110" y1="102" x2="110" y2="84" stroke="#4a2a14" stroke-width="4" stroke-linecap="round"/>
+      <line id="grMin" x1="110" y1="102" x2="110" y2="76" stroke="#4a2a14" stroke-width="2.5" stroke-linecap="round"/>
+      <rect x="80" y="142" width="60" height="96" rx="6" fill="#2e1a0b"/>
+      <g id="grPend"><line x1="110" y1="140" x2="110" y2="212" stroke="#c9a14f" stroke-width="3"/><circle cx="110" cy="216" r="13" fill="#c9a14f"/></g>
+    </g>
+    <g>
+      <rect x="208" y="54" width="224" height="170" fill="#c9a14f" stroke="#7d5a1e" stroke-width="3"/>
+      <rect x="222" y="68" width="196" height="142" fill="url(#grSky)"/>
+      <circle cx="360" cy="104" r="15" fill="#fff3c9"/>
+      <path d="M222 176V164H262V150A24 24 0 0 1 310 150V164H330A15 15 0 0 1 360 164H418V176Z" fill="#5c3a4e"/>
+      <path d="M248 164V104L251 92L254 104V164ZM320 164V112L323 100L326 112V164ZM372 164V118L375 106L378 118V164Z" fill="#5c3a4e"/>
+      <rect x="222" y="176" width="196" height="34" fill="#3f7f96"/>
+      <path d="M236 188h46M300 196h60M350 184h44" stroke="#bfe0e8" stroke-width="2.5" stroke-linecap="round"/>
+      <path d="M268 200h40l-6 7h-28zM288 200v-14l14 12z" fill="#fff8e8"/>
+    </g>
+    <g>
+      <line x1="510" y1="26" x2="510" y2="62" stroke="#7d5a1e" stroke-width="2"/>
+      <ellipse cx="510" cy="118" rx="46" ry="58" fill="#c9a14f" stroke="#7d5a1e" stroke-width="3"/>
+      <ellipse cx="510" cy="118" rx="36" ry="48" fill="#e9dcc0"/>
+      <path d="M478 156Q482 126 510 126Q538 126 542 156Q526 166 510 166Q494 166 478 156Z" fill="#4c4238"/>
+      <circle cx="510" cy="104" r="20" fill="#c9b08a"/>
+      <path d="M490 100Q492 82 510 82Q528 82 530 100Q520 92 510 92Q500 92 490 100Z" fill="#4c4238"/>
+      <path d="M494 112Q502 106 510 111Q518 106 526 112Q518 119 510 115Q502 119 494 112Z" fill="#2e2620"/>
+      <circle cx="503" cy="101" r="2" fill="#2e2620"/><circle cx="517" cy="101" r="2" fill="#2e2620"/>
+    </g>
+    <g>
+      <line x1="594" y1="26" x2="594" y2="196" stroke="#7d5a1e" stroke-width="1.5"/>
+      <circle cx="594" cy="218" r="24" fill="#1f5fae"/><circle cx="594" cy="218" r="16" fill="#fff"/><circle cx="594" cy="218" r="10" fill="#6bb6e8"/><circle cx="594" cy="218" r="5" fill="#10223a"/>
+    </g>
+
+    <!-- sofa with lace covers -->
+    <g>
+      <path d="M126 546l-8 28h14l8-28ZM514 546l8 28h-14l-8-28Z" fill="#5a3212"/>
+      <path d="M100 450V340Q100 306 142 306H248Q320 256 392 306H498Q540 306 540 340V450Z" fill="#7c1d2b" stroke="#5a3212" stroke-width="10" stroke-linejoin="round"/>
+      <path d="M302 272Q320 248 338 272Q320 266 302 272Z" fill="#c9a14f"/>
+      <g fill="#5e1420"><circle cx="175" cy="400" r="4"/><circle cx="275" cy="400" r="4"/><circle cx="365" cy="400" r="4"/><circle cx="465" cy="400" r="4"/></g>
+      <use href="#grDoily" x="128" y="308"/><use href="#grDoily" x="272" y="290"/><use href="#grDoily" x="416" y="308"/>
+      <g transform="rotate(-12 170 420)"><rect x="132" y="382" width="76" height="76" rx="8" fill="#c9a14f"/><path d="M170 392l28 28l-28 28l-28-28Z" fill="#7c1d2b"/><circle cx="170" cy="420" r="8" fill="#fff3c9"/></g>
+      <g transform="rotate(12 470 420)"><rect x="432" y="382" width="76" height="76" rx="8" fill="#2f6f73"/><path d="M470 392l28 28l-28 28l-28-28Z" fill="#c9a14f"/><circle cx="470" cy="420" r="8" fill="#fff3c9"/></g>
+      <rect x="112" y="450" width="416" height="66" rx="16" fill="#932a39"/>
+      <line x1="320" y1="456" x2="320" y2="512" stroke="#6d1a27" stroke-width="3"/>
+      <rect x="106" y="512" width="428" height="34" rx="6" fill="#5a3212"/>
+      <rect x="66" y="392" width="64" height="150" rx="28" fill="#7c1d2b" stroke="#5a3212" stroke-width="8"/>
+      <rect x="510" y="392" width="64" height="150" rx="28" fill="#7c1d2b" stroke="#5a3212" stroke-width="8"/>
+      <rect x="62" y="386" width="72" height="34" rx="8" fill="url(#grLace)"/><rect x="62" y="418" width="70" height="9" fill="url(#grScal)"/>
+      <rect x="506" y="386" width="72" height="34" rx="8" fill="url(#grLace)"/><rect x="506" y="418" width="70" height="9" fill="url(#grScal)"/>
+    </g>
+
+    <!-- patterned rug and guest slippers -->
+    <g>
+      <path d="M78 600L562 600L626 752L14 752Z" fill="#a4262c" stroke="#fff3d6" stroke-width="3" stroke-dasharray="3 5"/>
+      <path d="M98 610L542 610L594 742L46 742Z" fill="#23395b"/>
+      <path d="M112 620L528 620L570 732L70 732Z" fill="#b5332a"/>
+      <g fill="#e8b04a"><path d="M100 676l28-24l28 24l-28 24ZM484 676l28-24l28 24l-28 24Z"/></g>
+      <g fill="#23395b"><path d="M116 676l12-10l12 10l-12 10ZM500 676l12-10l12 10l-12 10Z"/></g>
+      <path d="M286 712l34-16l34 16l-34 16Z" fill="#e8b04a"/>
+    </g>
+    <g>
+      <path d="M58 716q-6 26 12 28q16 0 14-24q-2-18-14-18q-10 0-12 14Z" fill="#2f6f73"/><path d="M57 722q14-10 28 0v12q-14-8-28 0Z" fill="#c9a14f"/>
+      <path d="M100 722q-6 26 12 28q16 0 14-24q-2-18-14-18q-10 0-12 14Z" fill="#2f6f73"/><path d="M99 728q14-10 28 0v12q-14-8-28 0Z" fill="#c9a14f"/>
+    </g>
+
+    <!-- coffee table: tea and candy -->
+    <g stroke="#4a2a14" stroke-width="9" stroke-linecap="round"><path d="M186 628L172 712M454 628L468 712M268 644L262 726M372 644L378 726"/></g>
+    <ellipse cx="320" cy="622" rx="186" ry="32" fill="#4a2a14"/>
+    <ellipse cx="320" cy="614" rx="186" ry="32" fill="#7a4a24"/>
+    <ellipse cx="320" cy="614" rx="160" ry="24" fill="#fffaf0" stroke="#fffaf0" stroke-width="7" stroke-dasharray="1 11" stroke-linecap="round"/>
+    <ellipse cx="320" cy="614" rx="130" ry="17" fill="none" stroke="#e3d3b4" stroke-width="2" stroke-dasharray="3 5"/>
+    <ellipse cx="248" cy="612" rx="88" ry="17" fill="#aab0b5"/>
+    <ellipse cx="248" cy="609" rx="84" ry="15" fill="#d7dbde" stroke="#8d9296" stroke-width="1.5"/>
+    <use href="#grGlass" x="196" y="610"/><use href="#grGlass" x="248" y="614"/><use href="#grGlass" x="300" y="610"/>
+    <g fill="none" stroke="#fff8e8" stroke-width="3" stroke-linecap="round">
+      <path class="grSteam" d="M192 556q-7-9 0-18t0-18"/><path class="grSteam b" d="M244 560q-7-9 0-18t0-18"/><path class="grSteam c" d="M296 556q-7-9 0-18t0-18"/>
+    </g>
+    <g>
+      <ellipse cx="418" cy="616" rx="28" ry="6" fill="#bcd7e0" stroke="#7fa3b0" stroke-width="1.5"/>
+      <path d="M408 596h20l5 18h-30Z" fill="#cfe4ea" stroke="#7fa3b0" stroke-width="1.5"/>
+      <ellipse cx="418" cy="552" rx="50" ry="10" fill="#a9ccd8"/>
+      <use href="#grCandy" x="388" y="546" color="#d13b3b"/><use href="#grCandy" x="420" y="540" color="#e8a020"/><use href="#grCandy" x="450" y="546" color="#3a9a6b"/><use href="#grCandy" x="404" y="552" color="#7a4fc0"/><use href="#grCandy" x="436" y="552" color="#d94f9a"/>
+      <path d="M368 552Q372 596 418 598Q464 596 468 552Q418 568 368 552Z" fill="#dff0f5d9" stroke="#7fa3b0" stroke-width="1.5"/>
+      <path d="M384 566l10 22M404 572l4 22M432 572l-4 22M452 566l-10 22" stroke="#fff" stroke-width="2"/>
+    </g>
+    <use href="#grCandy" x="470" y="622" color="#d13b3b" transform="rotate(-18 470 622)"/>
+  </svg>
+</div>
 <h1>Tımarhane</h1>
 <div id="me"><span id="meName" title="Click to rename"></span><span id="meCoins"></span><span id="meAv"></span><span id="meDone" title="Your finished kanban cards"></span><span id="meInv" title="Inventory">🎒</span></div>
 <div id="ytToast" hidden>🎬 A movie is playing — <button type="button" id="ytJoin">Join</button><button type="button" id="ytToastX" title="Dismiss">✖</button></div><div id="cinema" hidden><div class="bar"><b>🎬 Cinema</b><button type="button" id="cinemaClose" title="Close">✖</button></div><div id="ytbox"></div></div>
@@ -1452,9 +1588,29 @@
   navigator.mediaDevices?.addEventListener?.("devicechange", () => { if (inCall) fillDevs(); });
 
   // ---- server connection ----
+  // ---- #113 waiting room: a Turkish guest room while the server is away (the retry below is unchanged) ----
+  let roomT = 0, roomClock = 0;
+  function roomTick() {
+    const d = new Date(), m = d.getMinutes(), h = d.getHours() % 12 + m / 60;
+    $("grHour").setAttribute("transform", `rotate(${h * 30} 110 102)`);
+    $("grMin").setAttribute("transform", `rotate(${m * 6} 110 102)`);
+  }
+  function roomWait() { // 3.5 s: short restarts reconnect on the 1.5 s retry and never show it
+    roomT ||= setTimeout(() => {
+      if (kickedOut) return;
+      roomTick();
+      roomClock ||= setInterval(roomTick, 20000);
+      $("guestRoom").hidden = false;
+    }, 3500);
+  }
+  function roomHide() {
+    clearTimeout(roomT); clearInterval(roomClock); roomT = roomClock = 0;
+    $("guestRoom").hidden = true;
+  }
   function connect() {
     ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
     ws.onopen = () => {
+      roomHide();
       statusEl.textContent = "connected";
       send({ type: "hello", name, token: ecoToken });
       ecoWatch();
@@ -1466,7 +1622,8 @@
       leaveCall(false); // the server drops call membership with the socket
       listenWho.clear(); // can't see markers or "left" while disconnected
       joinBtn.disabled = true;
-      if (kickedOut) { statusEl.textContent = "removed by the moderator"; return; }
+      if (kickedOut) { roomHide(); statusEl.textContent = "removed by the moderator"; return; }
+      roomWait();
       statusEl.textContent = "disconnected, retrying…";
       setTimeout(connect, 1500);
     };
@@ -2281,6 +2438,7 @@
     camChanged();
     if (mod.kick.has(name) && !kickedOut) {
       kickedOut = true;
+      roomHide();
       leaveCall(true);
       notice.textContent = "The moderator removed you from this chat.";
       ws?.close();
