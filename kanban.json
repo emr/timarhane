@@ -693,7 +693,7 @@
   "id": 116,
   "title": "ui düzenlemeleri: ses efekti seçimi standart buton stilini kullansın; kullanıcı ses seviyesi slider'ı msn stiline uysun; gizemli buton chat'teki diğer butonların yanında onlar gibi görünsün, üstüne gittikçe buton sıralamaları değişsin",
   "by": "emo",
-  "status": "doing"
+  "status": "done"
  },
  {
   "id": 117,
@@ -724,5 +724,11 @@
   "title": "Yenileyince \"neler değişti\" notu ve görünür sürüm numarası (emo: update bildirimi geliyor ama yeniliyoruz hiçbir şey değişmiyor)",
   "by": "emo",
   "status": "todo"
+ },
+ {
+  "id": 122,
+  "title": "banka neden sunucuda değil kullanıcılar durumu keşfetti kendilerine sınırsız item ve para basıyorlar!! onları acil sunucuya taşı ve herkesin son geçerli varlıklarını kaydet",
+  "by": "emo",
+  "status": "doing"
  }
 ]
