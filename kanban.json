@@ -664,5 +664,11 @@
   "title": "blackjack'in uini refresh etmemiz lazım. cardlar ekle. decki gorelim. shuffle'i gormesek de olur. dealer'in kartlarini gorelim.",
   "by": "ak",
   "status": "todo"
+ },
+ {
+  "id": 112,
+  "title": "borç isteme özelliği koy kim kime ne borcu var görünsün bir yerde",
+  "by": "emo",
+  "status": "todo"
  }
 ]
