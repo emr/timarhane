@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.70">
+<meta name="app-version" content="2026-10-30.71">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tımarhane</title>
 <style>
@@ -1459,7 +1459,7 @@
       if (k.startsWith("stone:")) c.classList.add("stoneItem");
       return c;
     });
-    $("invList").replaceChildren(...(cards.length ? cards : [document.createTextNode("Empty. Buy things in the 🛒 Market.")]));
+    $("invList").replaceChildren(...(cards.length ? cards : [document.createTextNode("Empty. Buy things in the 🛒 Market; gifts sent to you land here too.")]));
   }
   const openInv = () => { $("invPanel").hidden = false; paintInv(); };
   $("invBtn").onclick = () => $("invPanel").hidden ? openInv() : ($("invPanel").hidden = true);
@@ -1480,6 +1480,20 @@
     send({ type: "chat", text: `⚡🔁 ${name} got Rapid fire\u2063rapid:${name}` });
     return true;
   } };
+  // ---- 🎁 received gifts (kanban #93): a live gift for me lands in the inventory and can only be sold, not passed on. Never from history.
+  // Resale must not create coins: a personal gift sells for 50% of its price, an "everyone" gift for 10% per receiver (9 receivers = 90% of the price). ----
+  const GIFT_SELL_ONE = 0.5, GIFT_SELL_ALL = 0.1, GIFT_FRESH = 60000;
+  for (const [id, g] of Object.entries(GIFTS)) for (const [key, rate, label] of [[`gift:${id}`, GIFT_SELL_ONE, g.name], [`giftall:${id}`, GIFT_SELL_ALL, `${g.name} (shared)`]]) {
+    const price = Math.floor(g.coins * rate);
+    INV[key] = { emoji: g.emoji, name: `${label} (sell: ${price} 🪙)`, btn: "Sell", use: () => (earn(price, `sold ${g.emoji} ${g.name}`), true) };
+  }
+  function giftLanded(m, id, to) {
+    if (m.from === name || (to !== name && to !== "everyone") || Date.now() - m.at >= GIFT_FRESH) return;
+    if (m.at <= Number(localStorage.getItem("giftAt") || 0)) return; // another tab of this browser already took it
+    localStorage.setItem("giftAt", m.at);
+    invAdd(`${to === "everyone" ? "giftall" : "gift"}:${id}`, 1);
+    add([document.createTextNode(`🎒 ${GIFTS[id].emoji} ${GIFTS[id].name} from ${m.from} added to your inventory`)], "sys");
+  }
   $("marketList").append(...Object.entries(BOMBS).map(([id, bm]) => mcard(bm.emoji, bm.name, bm.coins, buyToInv(`bomb:${id}`, bm.coins), "Buy")));
   const rapidCard = mcard("⚡🔁", "Rapid fire (60 s)", RAPID_COST, buyToInv("rapid", RAPID_COST), "Buy");
   const paintRapid = () => {
@@ -1607,7 +1621,8 @@
         `💬 Sending a message <b>+${MSG_EARN}</b> (at most once every ${sec(MSG_EARN_GAP)}; / commands don't count)`,
         `🏛️ <a href="#" id="econBank">Bank</a> term deposits: ${BANK_TERMS.map((t) => `${t.min} min <b>+${Math.round(t.rate * 100)}%</b>`).join(", ")}, paid at maturity (early withdrawal: principal only; at most ${BANK_MAX_LOCKED} locked at once). Wallet coins and the plain bank balance earn <b>no interest</b>`,
         `✅ When your kanban card is done <b>+${CARD_EARN}</b>`,
-        `⛏️ Typing <code>/motherlode</code> <b>+${MOTHERLODE}</b> (once an hour)`].map(li).join("")}</ul>
+        `⛏️ Typing <code>/motherlode</code> <b>+${MOTHERLODE}</b> (once an hour)`,
+        `🎁 Selling a gift you received (🎒 Inventory): <b>${GIFT_SELL_ONE * 100}%</b> of its price, or <b>${GIFT_SELL_ALL * 100}%</b> if it was sent to everyone`].map(li).join("")}</ul>
       <h4>Spending (🛒 Market)</h4><ul>${[
         `💣 Bombs: ${Object.values(BOMBS).map((b) => `${b.emoji} ${b.name} ${b.coins}`).join(", ")}, ⚡🔁 Rapid fire ${RAPID_COST}`,
         `🎁 Gifts: ${Object.values(GIFTS).map((g) => `${g.emoji} ${g.name} ${g.coins}`).join(", ")}`,
@@ -2442,7 +2457,7 @@
     }
     if (IMG_RE.test(m.text)) return add([timeEl(m.at), document.createTextNode(`🖼️ ${m.from} sent an image` + (live ? "" : " (images aren't saved)"))], "sfx");
     const g = GIFT_RE.exec(m.text);
-    if (g && GIFTS[g[1]]) return renderGift(m, GIFTS[g[1]], g[2], live);
+    if (g && Object.hasOwn(GIFTS, g[1])) { renderGift(m, GIFTS[g[1]], g[2], live); if (live) giftLanded(m, g[1], g[2]); return; }
     if (RAPID_RE.test(m.text)) return renderRapid(m, live);
     const bb = BOMB_RE.exec(m.text);
     if (bb && BOMBS[bb[1]]) return renderBomb(m, BOMBS[bb[1]], bb[1], bb[2], live);
