@@ -592,5 +592,11 @@
   "title": "bu app'in adını tımarhane yap",
   "by": "emo",
   "status": "done"
+ },
+ {
+  "id": 100,
+  "title": "kişilerin ses yüksekliğini ayarlama özelliği getir",
+  "by": "hasan",
+  "status": "todo"
  }
 ]
