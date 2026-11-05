@@ -79,7 +79,11 @@ const sendCounts = () => broadcast({ type: "count", n: wss.clients.size, inCall:
 
 // Music jam (kanban #94): one shared pattern, in memory only. Every change resends all of it, so it can't drift.
 const JAM_ROWS = 8, JAM_STEPS = 16;
-const jam = { type: "jam", grid: Array.from({ length: JAM_ROWS }, () => Array(JAM_STEPS).fill(null)), bpm: 110 };
+const jam = { type: "jam", grid: Array.from({ length: JAM_ROWS }, () => Array(JAM_STEPS).fill(null)), bpm: 110, canSet: true, applied: null };
+// "Use this" in Jam Polish (kanban #97): a whole pattern at once. A cell is null, true (a new note: it becomes the sender's) or a name kept from before.
+const JAM_LABELS = new Set(["Original", "Earlier", "Groove", "Harmony", "Clean"]);
+const jamValidSet = (set) => Array.isArray(set) && set.length === JAM_ROWS && set.every((row) => Array.isArray(row) && row.length === JAM_STEPS
+  && row.every((c) => c === null || c === true || (typeof c === "string" && c.length >= 1 && c.length <= 24)));
 
 function leaveCall(ws) {
   if (!ws.inCall) return;
@@ -129,7 +133,11 @@ wss.on("connection", (ws) => {
         break;
 
       case "jam":
-        if (m.clear === true) jam.grid.forEach((row) => row.fill(null));
+        if (m.clear === true) { jam.grid.forEach((row) => row.fill(null)); jam.applied = null; }
+        else if (jamValidSet(m.set) && JAM_LABELS.has(m.label)) {
+          m.set.forEach((row, r) => row.forEach((c, s) => { jam.grid[r][s] = c === true ? ws.name : c; }));
+          jam.applied = { by: ws.name, label: m.label };
+        }
         else if (Number.isInteger(m.bpm) && m.bpm >= 60 && m.bpm <= 180) jam.bpm = m.bpm;
         else if (Number.isInteger(m.row) && m.row >= 0 && m.row < JAM_ROWS && Number.isInteger(m.step) && m.step >= 0 && m.step < JAM_STEPS && typeof m.on === "boolean") jam.grid[m.row][m.step] = m.on ? ws.name : null;
         else return;

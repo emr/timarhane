@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.71">
+<meta name="app-version" content="2026-10-30.72">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tımarhane</title>
 <style>
@@ -330,6 +330,22 @@
   #jamLegend { font-size: 12px; display: flex; flex-wrap: wrap; gap: .6rem; }
   #jamLegend:empty, #jamNote:empty { display: none; }
   #jamNote { font-size: 13px; color: var(--warn); }
+  #jamApplied { font-size: 12px; color: var(--muted); }
+  #jamApplied:empty { display: none; }
+  #jamGrid[hidden], #jamLegend[hidden], #jamPolish[hidden], #jamPolish [hidden] { display: none; }
+  #jamPolish { display: flex; flex-direction: column; gap: .35rem; }
+  #jamPolish .jamPolHead { display: flex; align-items: center; justify-content: space-between; gap: .4rem; font-weight: 600; font-size: 14px; }
+  #jamPolish button { width: auto; min-height: 40px; padding: 0 .5rem; font-size: 13px; white-space: nowrap; touch-action: manipulation; }
+  #jamPolish button.jamPolPlay { width: 40px; padding: 0; }
+  .jamPolRow { display: grid; grid-template-columns: 80px minmax(0, 1fr) 40px auto; align-items: center; gap: .4rem; padding: .25rem .35rem; border: 2px solid var(--border); border-radius: 8px; cursor: pointer; }
+  .jamPolRow.sel { border-color: var(--accent); background: var(--btn); }
+  .jamPolText { min-width: 0; font-size: 11px; line-height: 1.25; color: var(--muted); overflow-wrap: anywhere; }
+  .jamPolText b { display: block; font-size: 13px; color: var(--fg); }
+  .jamPolLive { font-size: 12px; color: var(--ok); white-space: nowrap; }
+  .jamPv { position: relative; width: 80px; height: 40px; display: grid; grid-template: repeat(8, 1fr) / repeat(16, 1fr); overflow: hidden; border-radius: 3px; background: var(--input); }
+  .jamPv i { display: block; }
+  .jamPv .jamPh { position: absolute; top: 0; bottom: 0; width: 6.25%; background: var(--muted); opacity: .55; }
+  #jamPolHint { font-size: 11px; line-height: 1.3; color: var(--muted); }
   #jamParrot { width: 44px; height: 44px; flex: none; overflow: visible; }
   #jamParrotHead { transform-origin: 23px 23px; }
   @media (max-width: 500px) { #jamBox { padding: .5rem; } #jamGrid { grid-template-columns: 1.9rem repeat(16, minmax(0, 1fr)); } #jamGrid button.jamCell { height: 36px; } }
@@ -3665,12 +3681,12 @@
   // every change and to each new connection, so jam stays null only on a server without this feature. Sound is synthesized
   // locally with Web Audio: each browser plays the pattern on its own clock.
   const JAM_ROWS = [["A", 440], ["G", 392], ["E", 329.63], ["D", 293.66], ["C", 261.63], ["Hat"], ["Snare"], ["Kick"]], JAM_STEPS = 16;
-  let jam = null, jamCtx = null, jamOut = null, jamTimer = null, jamNext = 0, jamPos = 0, jamTempoBusy = false;
+  let jam = null, jamCtx = null, jamOut = null, jamTimer = null, jamNext = 0, jamPos = 0, jamTempoBusy = false, jamPol = null, jamAud = null; // jamAud: the grid only this person is auditioning
   const jamPanel = Object.assign(document.createElement("div"), { id: "jamPanel", hidden: true });
   jamPanel.innerHTML = `<div id="jamBox" role="dialog" aria-label="Jam">
     <div class="jamHead"><h3>🎹 Jam</h3><svg id="jamParrot" viewBox="0 0 48 48" role="img" aria-label="Parrot that nods on the beat"><path d="M4 44h40" stroke="#7a5230" stroke-width="3" stroke-linecap="round"/><path d="M14 30 4 42l8-1 2 4 7-10z" fill="#2465c9"/><ellipse cx="21" cy="29" rx="9.5" ry="13" transform="rotate(18 21 29)" fill="#d8352a"/><path d="M21 22c-7 2-10 10-9 17 6-2 11-8 11-15z" fill="#2465c9"/><path d="M21 22c-4 1-7 4-8 8 4-1 8-3 9-7z" fill="#f2c230"/><path d="M22 41v3M27 40v4" stroke="#444" stroke-width="2"/><g id="jamParrotHead"><circle cx="27" cy="14" r="9" fill="#d8352a"/><ellipse cx="31" cy="14" rx="5" ry="5.5" fill="#fff"/><circle cx="31" cy="12.5" r="1.8" fill="#111"/><path d="M34.5 9.5c6-.5 8 5 6 11-1.5-3-4-4-7-4z" fill="#333"/></g></svg><button type="button" id="jamClose" title="Close (the music keeps playing until you press Stop)">✖</button></div>
-    <div class="jamBar"><button type="button" id="jamPlayBtn">▶ Play</button><label>Tempo <input type="range" id="jamTempo" min="60" max="180" step="1" value="110"> <span id="jamBpm">110</span></label><button type="button" id="jamClear">🧹 Clear</button><button type="button" id="jamSave" title="Download 4 loops as a WAV file">💾 WAV</button></div>
-    <div id="jamNote"></div><div id="jamGrid" class="off"></div><div id="jamLegend"></div></div>`;
+    <div class="jamBar"><button type="button" id="jamPlayBtn">▶ Play</button><label>Tempo <input type="range" id="jamTempo" min="60" max="180" step="1" value="110"> <span id="jamBpm">110</span></label><button type="button" id="jamClear">🧹 Clear</button><button type="button" id="jamSave" title="Download 4 loops as a WAV file">💾 WAV</button><button type="button" id="jamPolishBtn" title="Make polished alternatives. Your original is kept.">✨ Polish</button></div>
+    <div id="jamNote"></div><div id="jamApplied"></div><div id="jamPolish" hidden><div class="jamPolHead"><span>✨ Alternatives</span><button type="button" id="jamPolClose">✖ Back to grid</button></div><div id="jamPolList" style="display:flex;flex-direction:column;gap:.3rem"></div><div id="jamPolHint"></div></div><div id="jamGrid" class="off"></div><div id="jamLegend"></div></div>`;
   document.body.append(jamPanel);
   const jamCells = JAM_ROWS.map(([label], r) => {
     $("jamGrid").append(Object.assign(document.createElement("div"), { className: "jamLabel", textContent: label }));
@@ -3695,6 +3711,8 @@
     if (!jamTempoBusy) { $("jamTempo").value = jam.bpm; $("jamBpm").textContent = jam.bpm; }
     $("jamGrid").classList.remove("off");
     jamNote();
+    if (jamAud && jamSig(jamAud) === jamSig(jam.grid)) jamAud = null; // what you were auditioning is now live
+    jamPolState();
   }
   function jamBus(ctx) { const c = ctx.createDynamicsCompressor(); c.connect(ctx.destination); return c; }
   function jamSound(ctx, out, r, t) {
@@ -3721,7 +3739,10 @@
     if (jamCtx.state === "suspended") jamCtx.resume().catch(() => {});
     return jamCtx;
   }
-  function jamShow(s) { jamCells.forEach((row) => row.forEach((c, i) => c.classList.toggle("now", i === s))); }
+  function jamShow(s) {
+    jamCells.forEach((row) => row.forEach((c, i) => c.classList.toggle("now", i === s)));
+    jamPol?.list.forEach((e) => { e.ph.hidden = !e.playing || s < 0; e.ph.style.left = `${s * 6.25}%`; });
+  }
   function jamBob() { // driven by the step callback below, so a nod always lasts one beat at the current tempo
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     $("jamParrotHead").animate([{ transform: "rotate(0deg)" }, { transform: "rotate(20deg)", offset: 0.3 }, { transform: "rotate(0deg)" }], { duration: 54000 / jam.bpm, easing: "ease-out" });
@@ -3731,25 +3752,29 @@
     if (jamNext < now) jamNext = now + 0.02; // fell behind (a throttled background tab): skip ahead instead of bursting
     while (jamNext < now + 0.2) {
       const s = jamPos;
-      for (let r = 0; r < JAM_ROWS.length; r++) if (jam.grid[r]?.[s]) jamSound(jamCtx, jamOut, r, jamNext);
+      for (let r = 0; r < JAM_ROWS.length; r++) if ((jamAud || jam.grid)[r]?.[s]) jamSound(jamCtx, jamOut, r, jamNext);
       setTimeout(() => { if (jamTimer) { jamShow(s); if (s % 4 === 0) jamBob(); } }, (jamNext - now) * 1000); // 4 steps per beat
       jamPos = (s + 1) % JAM_STEPS;
       jamNext += 15 / jam.bpm; // one step is a 16th note
     }
   }
   function jamStop() {
-    clearInterval(jamTimer); jamTimer = null; jamShow(-1);
+    clearInterval(jamTimer); jamTimer = null; jamAud = null; jamPolState(); jamShow(-1);
     $("jamParrotHead").getAnimations().forEach((a) => a.cancel());
     $("jamPlayBtn").textContent = "▶ Play"; $("jamBtn").textContent = "🎹 Jam";
   }
   $("jamPlayBtn").onclick = () => {
     if (jamTimer) return jamStop();
     if (!jam) return jamNote();
+    jamStart();
+  };
+  function jamStart() {
     jamAudio();
     jamPos = 0; jamNext = jamCtx.currentTime + 0.05;
     jamTimer = setInterval(jamTick, 50); jamTick();
     $("jamPlayBtn").textContent = "⏹ Stop"; $("jamBtn").textContent = "🎹 Jam ▶";
-  };
+    jamPolState();
+  }
   $("jamGrid").onclick = (e) => {
     const c = e.target.closest(".jamCell");
     if (!c || !jam) return jamNote();
@@ -3779,7 +3804,148 @@
     Object.assign(document.createElement("a"), { href: url, download: "jam.wav" }).click();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   };
-  const jamHide = () => { jamPanel.hidden = true; };
+  // ---- Jam Polish (kanban #97): rule-based alternatives, all local to this page until someone presses "Use this". ----
+  // A version's cell is null, a name (a note kept from the Original) or true (a note Polish added: the server gives it the
+  // applier's name, so the client never claims to be anyone). Rows: 0-4 melody A G E D C, 5 Hat, 6 Snare, 7 Kick.
+  const jamSig = (g) => g.map((row) => row.map((c) => (c ? 1 : 0)).join("")).join("|");
+  const jamCopy = (g) => g.map((row) => [...row]);
+  function jamGroove(g, seed) { // only adds drums; every existing note stays
+    const out = jamCopy(g), [kick, snare, hat] = [
+      [[0, 4, 8, 12], [4, 12], [0, 2, 4, 6, 8, 10, 12, 14]],
+      [[0, 8, 10], [4, 12], [0, 2, 4, 6, 8, 10, 12, 14, 15]],
+      [[0, 4, 8, 12], [4, 12, 15], [2, 6, 10, 14]],
+    ][seed % 3];
+    [[7, kick], [6, snare], [5, hat]].forEach(([r, steps]) => steps.forEach((s) => { out[r][s] ||= true; }));
+    return out;
+  }
+  function jamHarmony(g, seed) { // a lone melody note gets one partner from the rows; steps that are already chords stay as they are
+    // Below the note where the rows allow it (A>D fifth, G>E third or G>C fifth, E>C third), above it for the lowest two (D>A fifth, C>E third or C>G fifth).
+    const out = jamCopy(g), partner = [[3, 2, 4, 0, 2], [3, 4, 4, 0, 1]][seed % 2];
+    for (let s = 0; s < JAM_STEPS; s++) {
+      const on = [0, 1, 2, 3, 4].filter((r) => g[r][s]);
+      if (on.length === 1) out[partner[on[0]]][s] = true;
+    }
+    return out;
+  }
+  function jamClean(g, seed) { // only removes: clashing seconds, chords over two notes, crowded off-beat 16ths. A row's strength is how often it's used.
+    const out = jamCopy(g), power = g.map((row) => row.filter(Boolean).length), melody = [0, 1, 2, 3, 4];
+    for (let s = 0; s < JAM_STEPS; s++) {
+      for (const [a, b] of [[0, 1], [2, 3], [3, 4]]) if (out[a][s] && out[b][s]) out[power[a] >= power[b] ? b : a][s] = null;
+      melody.filter((r) => out[r][s]).sort((a, b) => power[b] - power[a]).slice(2).forEach((r) => { out[r][s] = null; });
+    }
+    const hit = (rows, s) => rows.some((r) => out[r][(s + JAM_STEPS) % JAM_STEPS]);
+    for (let s = 1; s < JAM_STEPS; s += 2) {
+      const before = hit(melody, s - 1), after = hit(melody, s + 1);
+      if (seed % 2 ? before || after : before && after) melody.forEach((r) => { out[r][s] = null; });
+      for (const r of [5, 6, 7]) if (hit([r], s - 1) && hit([r], s + 1)) out[r][s] = null;
+    }
+    return out;
+  }
+  function jamPolBuild() { // (re)generates the list from the saved Original; only ever called when the list changes, never on a jam message
+    const o = jamPol.orig, seed = jamPol.seed;
+    const alt = (label, fn, desc) => {
+      const grid = fn(o, seed), add = grid.flat().filter((c) => c === true).length, cut = o.flat().filter(Boolean).length + add - grid.flat().filter(Boolean).length;
+      return { label, grid, desc: add || cut ? `${desc} (${add ? `+${add}` : `-${cut}`} notes)` : "Nothing to change here" };
+    };
+    jamPol.list = [
+      { label: "Original", desc: "What you had when you pressed Polish", grid: o },
+      ...(jamPol.earlier ? [{ label: "Earlier", desc: "The first version you saved", grid: jamPol.earlier }] : []),
+      alt("Groove", jamGroove, ["Kick on every beat, backbeat, steady hats", "Syncopated kick, backbeat, hats with a pickup", "Kick on every beat, off-beat hats"][seed % 3]),
+      alt("Harmony", jamHarmony, seed % 2 ? "Open fifths with your melody" : "Thirds with your melody"),
+      alt("Clean", jamClean, seed % 2 ? "Fewer clashes, sparser melody" : "Fewer clashes and crowded notes"),
+    ];
+    $("jamPolList").replaceChildren(...jamPol.list.map((e) => {
+      e.sig = jamSig(e.grid);
+      jamPol.known.add(e.sig);
+      e.row = Object.assign(document.createElement("div"), { className: "jamPolRow" });
+      const pv = Object.assign(document.createElement("div"), { className: "jamPv" });
+      e.grid.forEach((row, r) => row.forEach((c, s) => {
+        if (!c) return;
+        const i = document.createElement("i");
+        i.style.cssText = `grid-area:${r + 1}/${s + 1}`;
+        i.style.background = c === true ? "var(--fg)" : nameColor(c); // names only reach nameColor, which returns one of our own colour vars
+        pv.append(i);
+      }));
+      e.ph = Object.assign(document.createElement("div"), { className: "jamPh", hidden: true });
+      pv.append(e.ph);
+      const text = Object.assign(document.createElement("div"), { className: "jamPolText" });
+      text.append(Object.assign(document.createElement("b"), { textContent: e.label }), e.desc);
+      e.play = Object.assign(document.createElement("button"), { type: "button", className: "jamPolPlay" });
+      e.use = Object.assign(document.createElement("button"), { type: "button", className: "jamPolUse", textContent: e.grid === o || e.grid === jamPol.earlier ? "↩ Restore" : "Use this", title: "Change the shared pattern for everyone" });
+      e.live = Object.assign(document.createElement("span"), { className: "jamPolLive", textContent: "✓ Live", title: "This is the shared pattern right now" });
+      e.row.append(pv, text, e.play, e.use, e.live);
+      e.row.onclick = (ev) => {
+        if (ev.target === e.use) return jamPolUse(e);
+        jamPolHear(e, ev.target === e.play);
+      };
+      return e.row;
+    }));
+    const sel = jamPol.list.find((e) => e.label === jamPol.sel);
+    if (jamAud && sel) jamAud = sel.grid; // "Try others" while listening: keep listening to the same name
+    jamPolState();
+  }
+  function jamPolState() { // reflects the state without rebuilding rows, so a jam message from someone else can't swallow a tap
+    const a = jam?.applied;
+    $("jamApplied").textContent = a ? `✨ ${a.by} ${a.label === "Original" || a.label === "Earlier" ? "restored" : "applied"} ${a.label}` : "";
+    if (!jamPol || !jam) return;
+    const now = jamSig(jam.grid);
+    for (const e of jamPol.list) {
+      const live = e.sig === now;
+      e.playing = !!jamTimer && (jamAud ? e.grid === jamAud : live);
+      e.row.classList.toggle("sel", jamPol.sel === e.label);
+      e.play.textContent = e.playing ? "⏹" : "▶";
+      e.play.setAttribute("aria-label", `${e.playing ? "Stop" : "Hear"} ${e.label}, just for you`);
+      e.live.hidden = !live;
+      e.use.hidden = live || !(jamPol.sel === e.label || e.label === "Original" || e.label === "Earlier");
+      if (!e.playing) e.ph.hidden = true;
+    }
+    const added = document.documentElement.classList.contains("light") ? "Black" : "White";
+    $("jamPolHint").textContent = (jamAud ? `Hearing ${jamPol.sel}: only you. The shared jam is unchanged. ` : jamTimer ? "Hearing the shared jam. " : "Tap a row to hear it, just for you. ")
+      + (jamPol.known.has(now) ? "" : "The shared jam changed since you pressed Polish: using a version replaces those changes. ")
+      + `${added} notes are new; they take your colour when you use them.`;
+  }
+  function jamPolHear(e, toggle) {
+    if (toggle && e.playing) { // ⏹: back to the shared jam if it was playing before, otherwise silence
+      if (jamAud && jamPol.resume) { jamAud = null; jamPolState(); } else jamStop();
+      return;
+    }
+    jamPol.sel = e.label;
+    if (!jamAud) jamPol.resume = !!jamTimer;
+    jamAud = e.sig === jamSig(jam.grid) ? null : e.grid; // jamTick reads jamAud on each step, so it switches at the next step
+    if (!jamTimer) jamStart(); else jamPolState();
+  }
+  function jamAudEnd() { // leaves the audition: back to the shared jam if it was playing before, otherwise silence
+    if (!jamAud) return;
+    jamAud = null;
+    if (jamPol.resume) jamPolState(); else jamStop();
+  }
+  function jamPolUse(e) {
+    if (!jam.canSet) { $("jamNote").textContent = "Using a version needs a server update: try again in a little while. You can still listen."; return; }
+    if (ws?.readyState !== 1) { $("jamNote").textContent = "Not connected, try again in a moment."; return; }
+    $("jamNote").textContent = "";
+    jamPol.sel = e.label;
+    send({ type: "jam", set: e.grid, label: e.label }); // the audition ends when the server's answer makes this version the live one (jamApply)
+    jamPolState();
+  }
+  function jamPolOpen(open) {
+    $("jamPolish").hidden = !open; $("jamGrid").hidden = open; $("jamLegend").hidden = open;
+    $("jamPolishBtn").textContent = open ? "✨ Try others" : "✨ Polish";
+  }
+  $("jamPolishBtn").onclick = () => {
+    if (!jam) return jamNote();
+    const open = !$("jamPolish").hidden, hasNotes = jam.grid.some((row) => row.some(Boolean));
+    if (!hasNotes && !jamPol) { $("jamNote").textContent = "Nothing to polish yet: place some notes first."; return; }
+    if (hasNotes && !jamPol?.known.has(jamSig(jam.grid))) { // new material: it becomes the Original, and the very first Original stays as "Earlier"
+      jamAudEnd();
+      jamPol = { orig: jamCopy(jam.grid), earlier: jamPol ? jamPol.earlier ?? jamPol.orig : null, seed: 0, sel: null, resume: false, known: new Set(), list: [] };
+      jamPolBuild();
+    } else if (open) { jamPol.seed++; jamPolBuild(); } // pressed again with the list open: a little variation on the same Original
+    jamPolOpen(true);
+    jamPolState();
+  };
+  $("jamPolClose").onclick = () => { jamAudEnd(); jamPolOpen(false); };
+  // ---- end Jam Polish JS ----
+  const jamHide = () => { jamPanel.hidden = true; jamAudEnd(); };
   $("jamBtn").onclick = () => { jamPanel.hidden = !jamPanel.hidden; jamNote(); };
   $("jamClose").onclick = jamHide;
   jamPanel.addEventListener("click", (e) => { if (e.target === jamPanel) jamHide(); });
