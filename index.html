@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.73">
+<meta name="app-version" content="2026-10-30.74">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tımarhane</title>
 <style>
@@ -23,6 +23,9 @@
   #status { font-size: 13px; color: var(--muted); margin-bottom: .5rem; }
   #controls { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin-bottom: .75rem; }
   #notice { color: var(--warn); font-size: 13px; }
+  #mystBtn { position: fixed; left: 0; top: 0; z-index: 4; padding: .2rem .6rem; font-size: 12px; white-space: nowrap; color: #e9dcff; background: linear-gradient(135deg, #1c0f33, #43206e); border: 1px solid #8a5cd6; border-radius: 999px; animation: mystPulse 2.8s ease-in-out infinite; }
+  @keyframes mystPulse { 0%, 100% { box-shadow: 0 0 3px #8a5cd6; } 50% { box-shadow: 0 0 12px #b48cff; } }
+  @media (prefers-reduced-motion: reduce) { #mystBtn { animation: none; box-shadow: 0 0 6px #8a5cd6; } }
   #listenBar { background: #b3261e; color: #fff; border-radius: 4px; padding: .2rem .6rem; margin-bottom: .5rem; font-size: 13px; }
   #devPick:not([hidden]) { display: flex; gap: .5rem; flex-wrap: wrap; } #devPick label[hidden] { display: none; } #devPick select { max-width: 11rem; padding: .3rem; }
   #strip { display: flex; gap: .5rem; align-items: center; }
@@ -512,6 +515,7 @@
 <div id="ytToast" hidden>🎬 A movie is playing — <button type="button" id="ytJoin">Join</button><button type="button" id="ytToastX" title="Dismiss">✖</button></div><div id="cinema" hidden><div class="bar"><b>🎬 Cinema</b><button type="button" id="cinemaClose" title="Close">✖</button></div><div id="ytbox"></div></div>
 <div id="jukebox" hidden role="status"><div class="jkbox" aria-hidden="true"><span class="jknote">♪</span><span class="jknote">♫</span></div><span id="jukeInfo"></span><button type="button" id="jukeMute" title="Mute the jukebox on this device only"></button><button type="button" id="jukeStop" title="Stop the song for everyone (10 coins)">🛑 10 🪙</button></div><div id="jukeFrame" aria-hidden="true"></div>
 <div id="viewer" hidden title="Click or press Esc to close"><img alt=""></div>
+<button id="mystBtn" type="button">🔮 Do not press</button>
 <div id="status">connecting…</div>
 <div id="leaders"></div>
 <div id="controls">
@@ -949,7 +953,9 @@
   function leaveCall(notifyServer) {
     if (!inCall) return;
     if (screenTrack) stopShare();
+    listenErr = "";
     if (listenOn) { listenSet(false); notice.textContent = "Listening turned off because you left the call."; }
+    listenPaint();
     listenBtn.hidden = true;
     inCall = false;
     for (const id of [...peers.keys()]) removePeer(id);
@@ -995,7 +1001,7 @@
   const VOICE_WORDS = /(^|[^\p{L}])(özelli|ekle|olsa|olsun|yapalım|yapsa|yapabilir|yapar mısın|keşke|lazım|istiyoru|claude|klod|clod)/u;
   const VOICE_MIN_WORDS = 3, VOICE_MAX = 300, VOICE_EVERY = 30000;
   const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-  let listenOn = false, listenRec = null, listenLast = 0, listenDelay = 300;
+  let listenOn = false, listenRec = null, listenLast = 0, listenDelay = 300, listenErrs = 0, listenErr = "";
   const listenMuted = () => !userMicOn || mod.mute.has(name);
   const listenMark = (on) => send({ type: "chat", text: `🎙️ ${name} turned listening ${on ? "on" : "off"}⁣listen:${on ? "on" : "off"}` });
   function listenSet(on) {
@@ -1021,12 +1027,18 @@
     } else if (want && !listenRec) {
       const r = new SpeechRec();
       r.lang = "tr-TR"; r.continuous = true; r.interimResults = false; r.maxAlternatives = 1;
-      r.onresult = (e) => { for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) voiceHeard(e.results[i][0].transcript); };
+      r.onresult = (e) => { listenErrs = 0; if (listenErr) { listenErr = ""; listenPaint(); } for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) voiceHeard(e.results[i][0].transcript); };
       r.onerror = (e) => {
         if (["not-allowed", "service-not-allowed", "language-not-supported"].includes(e.error)) {
+          listenErr = "";
           listenSet(false);
           notice.textContent = `Listening turned off: this browser refused speech recognition (${e.error}).`;
-        } else if (e.error !== "no-speech" && e.error !== "aborted") listenDelay = 5000; // e.g. network: retry slowly
+        } else if (e.error !== "no-speech" && e.error !== "aborted") { // e.g. network (Arc and others have no speech service): retry slowly, give up after 3 in a row
+          listenDelay = 5000;
+          listenErr = `🎙️ Speech service error (${e.error}). This browser may not support it; try Chrome.`;
+          if (++listenErrs >= 3) { listenSet(false); listenErr = `${listenErr} Listening turned off.`; }
+          listenPaint();
+        }
       };
       r.onend = () => { if (listenRec !== r) return; listenRec = null; setTimeout(listenSync, listenDelay); listenDelay = 300; };
       listenRec = r;
@@ -1036,7 +1048,7 @@
   }
   function listenPaint() {
     listenBtn.textContent = listenOn ? "🎙️ Stop listening" : "🎙️ Listen";
-    const mine = !listenOn ? "" : listenMuted() ? "🎙️ Listening paused: you are muted." : "🎙️ Listening to your mic. Your browser sends the audio to its speech service (Google in Chrome). Only sentences that sound like feature requests are posted to the chat; the rest is dropped.";
+    const mine = listenErr ? listenErr : !listenOn ? "" : listenMuted() ? "🎙️ Listening paused: you are muted." : "🎙️ Listening to your mic. Your browser sends the audio to its speech service (Google in Chrome). Only sentences that sound like feature requests are posted to the chat; the rest is dropped.";
     const others = [...listenWho].filter((n) => n !== name);
     const txt = [mine, others.length ? `🎙️ Listening on: ${others.join(", ")}` : ""].filter(Boolean).join(" · ");
     if (listenBar.textContent !== txt) listenBar.textContent = txt;
@@ -1045,9 +1057,56 @@
     tag(document.querySelector("#videos .tile.self"), name);
     for (const p of peers.values()) tag(p.tile, p.name);
   }
+  // ---- mystery button (kanban #102): deliberately has no click handler anywhere, so a click or Enter that does land does nothing.
+  // It jumps away from the pointer or goes disabled for a moment. Its spots avoid other controls, and it drifts back near the title when left alone. ----
+  const mystBtn = $("mystBtn");
+  let mystQuiet = 0;
+  const mystFree = (x, y, taken) => {
+    const { width: w, height: h } = mystBtn.getBoundingClientRect(), d = document.documentElement;
+    return x >= 4 && y >= 4 && x + w <= d.clientWidth - 4 && y + h <= d.clientHeight - 4
+      && !taken.some((r) => x < r.right + 6 && x + w > r.left - 6 && y < r.bottom + 6 && y + h > r.top - 6);
+  };
+  const mystTitle = () => { const g = document.createRange(); g.selectNodeContents(document.querySelector("h1")); return g.getBoundingClientRect(); }; // the text, the h1 box is full width
+  const mystTaken = () => [mystTitle(), ...[...document.querySelectorAll("#me, #jukebox, #updBanner, button, input, select, textarea, a")]
+    .filter((el) => el !== mystBtn).map((el) => el.getBoundingClientRect()).filter((r) => r.width)];
+  const mystPut = (x, y) => { mystBtn.style.left = `${Math.round(x)}px`; mystBtn.style.top = `${Math.round(y)}px`; };
+  function mystHop(px = -999, py = -999) {
+    const { width: w, height: h } = mystBtn.getBoundingClientRect(), d = document.documentElement, taken = mystTaken();
+    let spot = null;
+    for (let i = 0; i < 40; i++) {
+      const x = 4 + Math.floor(Math.random() * Math.max(1, d.clientWidth - w - 8)), y = 4 + Math.floor(Math.random() * Math.max(1, d.clientHeight - h - 8));
+      if (px > x - 40 && px < x + w + 40 && py > y - 40 && py < y + h + 40) continue; // never under the pointer
+      spot = [x, y];
+      if (mystFree(x, y, taken)) break;
+    }
+    if (spot) mystPut(...spot);
+  }
+  function mystDodge(px, py) {
+    if (mystBtn.disabled) return;
+    mystQuiet = Date.now() + 8000;
+    if (Math.random() >= .2) return mystHop(px, py);
+    mystBtn.disabled = true;
+    setTimeout(() => { mystBtn.disabled = false; mystQuiet = Date.now() + 8000; if (mystBtn.matches(":hover")) mystHop(px, py); }, 1200);
+  }
+  function mystSettle(force) { // back near the title when left alone; on resize, also back on screen
+    if (force !== true && (Date.now() < mystQuiet || mystBtn.matches(":hover"))) return;
+    const r = mystBtn.getBoundingClientRect(), t = mystTitle(), me = $("me").getBoundingClientRect(), taken = mystTaken();
+    const home = [[t.right + 10, t.top + (t.height - r.height) / 2], [me.left - r.width - 10, me.top + (me.height - r.height) / 2], [me.right - r.width, me.bottom + 6]].find(([x, y]) => mystFree(x, y, taken));
+    if (home) mystPut(...home);
+    else if (!mystFree(r.left, r.top, taken)) mystHop();
+  }
+  // mousemove, not mouseenter: a hop can leave the browser thinking the pointer never left, so no second enter would fire
+  mystBtn.addEventListener("mousemove", (e) => mystDodge(e.clientX, e.clientY));
+  // preventDefault: otherwise the tap's click would land on whatever is under the spot it just left
+  mystBtn.addEventListener("touchstart", (e) => { e.preventDefault(); const t = e.touches[0]; mystDodge(t.clientX, t.clientY); }, { passive: false });
+  window.addEventListener("resize", () => mystSettle(true));
+  setInterval(mystSettle, 4000);
+  mystSettle(true);
   listenBtn.onclick = () => {
     if (!SpeechRec) { notice.textContent = "Listening needs speech recognition, which this browser doesn't have (Firefox, for example). Try Chrome, Edge or Safari."; return; }
+    listenErrs = 0; listenErr = "";
     listenSet(!listenOn);
+    listenPaint();
     if (listenOn) notice.textContent = "";
   };
   setInterval(listenPaint, 1000); // new tiles get their 🎙️ here
