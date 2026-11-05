@@ -85,6 +85,31 @@ const JAM_LABELS = new Set(["Original", "Earlier", "Groove", "Harmony", "Clean"]
 const jamValidSet = (set) => Array.isArray(set) && set.length === JAM_ROWS && set.every((row) => Array.isArray(row) && row.length === JAM_STEPS
   && row.every((c) => c === null || c === true || (typeof c === "string" && c.length >= 1 && c.length <= 24)));
 
+// Wobble Brawl (kanban #104): a stateless relay. Each browser simulates its own stick figure and reports it here;
+// we validate, size-limit and rate-limit, then pass it on. Nothing is stored; only a per-socket "in a round" flag.
+const BB_KINDS = new Set(["open", "join", "lobby", "start", "pos", "bonk", "out", "leave"]);
+const bbInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+const bbNum = (v, lim) => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= lim;
+function brawlClean(m) {
+  if (!bbInt(m.r, 1, 1e9) || typeof m.k !== "string" || !BB_KINDS.has(m.k)) return null;
+  const o = { k: m.k, r: m.r };
+  if (m.k === "pos") {
+    if (!(bbNum(m.x, 2000) && bbNum(m.y, 2000) && bbNum(m.vx, 3000) && bbNum(m.vy, 3000) && (m.f === 1 || m.f === -1) && (m.s === 0 || m.s === 1))) return null;
+    Object.assign(o, { x: m.x, y: m.y, vx: m.vx, vy: m.vy, f: m.f, s: m.s });
+  } else if (m.k === "bonk") {
+    if (!(bbNum(m.x, 2000) && bbNum(m.y, 2000) && (m.f === 1 || m.f === -1))) return null;
+    Object.assign(o, { x: m.x, y: m.y, f: m.f });
+  } else if (m.k === "lobby" || m.k === "start") {
+    if (!Array.isArray(m.p) || m.p.length < 1 || m.p.length > 6) return null;
+    o.p = [];
+    for (const e of m.p) {
+      if (!Array.isArray(e) || typeof e[0] !== "string" || e[0].length > 40 || typeof e[1] !== "string") return null;
+      o.p.push([e[0], e[1].slice(0, 24)]);
+    }
+  }
+  return o;
+}
+
 function leaveCall(ws) {
   if (!ws.inCall) return;
   ws.inCall = false;
@@ -116,6 +141,7 @@ wss.on("connection", (ws) => {
   ws.inCall = false;
   sendCounts();
   send(ws, jam);
+  send(ws, { type: "brawl", k: "id", id: ws.id }); // lets the client know its own id (and that this server knows Wobble Brawl)
 
   ws.on("message", (raw) => {
     let m;
@@ -143,6 +169,22 @@ wss.on("connection", (ws) => {
         else return;
         broadcast(jam);
         break;
+
+      case "brawl": {
+        if (!m || typeof m !== "object" || raw.length > 900) return;
+        const now = Date.now();
+        if (now - (ws.bbWin || 0) >= 1000) { ws.bbWin = now; ws.bbN = 0; }
+        if (++ws.bbN > 40) return; // ~15 pos/s per player is expected
+        const o = brawlClean(m);
+        if (!o) return;
+        if (o.k === "open") { if (now - (ws.bbOpenAt || 0) < 5000) return; ws.bbOpenAt = now; ws.brawl = true; }
+        else if (o.k === "join") ws.brawl = true;
+        else if (!ws.brawl) return;
+        o.type = "brawl"; o.from = ws.id; o.name = ws.name;
+        for (const c of wss.clients) if (c !== ws && (o.k === "open" || c.brawl)) send(c, o); // "open" is the invite for everyone
+        if (o.k === "leave") ws.brawl = false;
+        break;
+      }
 
       case "join-call": {
         if (ws.inCall) return;

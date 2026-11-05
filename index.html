@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.75">
+<meta name="app-version" content="2026-10-30.76">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tımarhane</title>
 <style>
@@ -370,6 +370,26 @@
   #arcCredit { font-size: 12px; color: var(--muted); }
   #arcCredit a { color: inherit; }
   /* ---- end Arcade CSS ---- */
+  /* ---- Wobble Brawl (kanban #104): CSS ---- */
+  #bbPanel { position: fixed; inset: 0; z-index: 46; background: var(--overlay); display: flex; align-items: center; justify-content: center; }
+  #bbPanel[hidden], #bbPanel [hidden] { display: none !important; }
+  #bbBox { background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 14px; padding: .5rem .6rem; width: min(760px, 100vw); max-height: 100vh; overflow: hidden auto; display: flex; flex-direction: column; gap: .4rem; box-sizing: border-box; }
+  #bbBox .bbHead { display: flex; align-items: center; gap: .4rem; }
+  #bbBox .bbHead h3 { margin: 0; flex: 1; font-size: 17px; }
+  #bbBox button { width: auto; }
+  #bbStatus { font-size: 14px; min-height: 1.3em; font-weight: 600; }
+  #bbCv { display: block; box-sizing: border-box; width: min(100%, calc((100vh - 240px) * 1.5)); aspect-ratio: 3 / 2; margin: 0 auto; border-radius: 10px; border: 2px solid var(--border); background: #cfe8ff; touch-action: none; }
+  #bbRoster { display: flex; flex-wrap: wrap; gap: .2rem .7rem; font-size: 13px; font-weight: 700; min-height: 1.2em; }
+  #bbActs { display: flex; gap: .5rem; flex-wrap: wrap; }
+  #bbPad { display: none; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.3fr); gap: .4rem; }
+  #bbPad button { min-height: 58px; font-size: 16px; padding: .2rem; min-width: 0; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #bbPad button.on { background: var(--accent, #3b82f6); color: #fff; }
+  #bbHelp { font-size: 12px; color: var(--muted); }
+  @media (max-width: 700px), (pointer: coarse) { #bbPad { display: grid; } #bbHelp .kb { display: none; } }
+  #bbToast { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 45; display: flex; gap: .5rem; align-items: center; background: var(--bg); color: var(--fg); border: 1px solid var(--accent, #3b82f6); border-radius: 10px; padding: .4rem .7rem; box-shadow: 0 4px 16px rgba(0,0,0,.45); max-width: 94vw; }
+  #bbToast[hidden] { display: none; }
+  #bbToast button { padding: .25rem .6rem; }
+  /* ---- end Wobble Brawl CSS ---- */
 </style>
 <!-- ===== MSN theme (kanban #57, #105): CSS. The only theme, light and dark. ===== -->
 <script>document.documentElement.classList.add("msn"); try { let t = localStorage.getItem("uiTheme"); if (t !== "msn" && t !== "msn-dark") { t = localStorage.getItem("theme") === "light" ? "msn" : "msn-dark"; localStorage.setItem("uiTheme", t); } if (t === "msn-dark") document.documentElement.classList.add("msn-dark"); } catch { document.documentElement.classList.add("msn-dark"); } /* before first paint: no flash. MSN is the only theme (kanban #105): uiTheme is "msn" (light) or "msn-dark"; anything older takes its light/dark from the old "theme" key, default dark */ /* update-check v2 */</script>
@@ -1295,6 +1315,9 @@
           break;
         case "jam":
           jamApply(m);
+          break;
+        case "brawl":
+          try { brawlRecv(m); } catch (err) { console.error(err); }
           break;
         case "signal":
           // Handle signals one at a time so offers, answers and candidates stay in order.
@@ -4057,6 +4080,359 @@
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !arcPanel.hidden && !document.fullscreenElement) arcClose(); });
   }
   // ---- end Arcade JS ----
+  // ---- Wobble Brawl (kanban #104): JS ----
+  // Wobbly stick figures bonk each other off a shrinking platform. Each browser simulates ONLY its own figure and
+  // reports it ~15x/s through the server's stateless "brawl" relay; whoever gets bonked resolves it for themselves.
+  // Everything received is untrusted: numbers are range-checked, names are only drawn with fillText/textContent.
+  {
+    const W = 480, H = 320, PRIZE = 30, MAXP = 6, COUNT = 2.5, ROUND = 60, SHRINK = 30, GONE = 4000, LOBBY = 60;
+    const COLORS = ["#e53935", "#1e88e5", "#2e9d3f", "#f57c00", "#8e24aa", "#00897b"];
+    const WORDS = ["BONK!", "BOING!", "OOF!", "WOBBLE!", "SPLAT!", "YEET!"];
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    const num = (v, lim) => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= lim;
+    const str = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
+    let myId = null, bb = null, open = null, raf = 0, snd = true, ac = null, keys = { l: 0, r: 0 }, jreq = false, breq = false, sendAcc = 0, fx = [], shake = 0;
+    const bbSend = (o) => send({ type: "brawl", ...o });
+    const el = (id) => document.getElementById(id);
+
+    // ---- ui ----
+    const panel = Object.assign(document.createElement("div"), { id: "bbPanel", hidden: true });
+    panel.innerHTML = `<div id="bbBox" role="dialog" aria-label="Wobble Brawl">
+      <div class="bbHead"><h3>🤼 Wobble Brawl</h3><button type="button" id="bbSnd" title="Sound on/off">🔊</button><button type="button" id="bbX" title="Leave">✖</button></div>
+      <div id="bbStatus"></div><canvas id="bbCv" width="${W * 2}" height="${H * 2}"></canvas><div id="bbRoster"></div>
+      <div id="bbActs"><button type="button" id="bbStart" hidden>▶ Start now</button><button type="button" id="bbAgain" hidden>🔁 Open a new round</button></div>
+      <div id="bbPad"><button type="button" data-k="l">◀</button><button type="button" data-k="r">▶</button><button type="button" data-k="j">⤊ Jump</button><button type="button" data-k="b">🔨 Bonk</button></div>
+      <div id="bbHelp"><span class="kb">Arrows / WASD to move and jump (twice!), Space to bonk. </span>Bonk the others off the platform. Last one standing wins ${PRIZE} 🪙. The platform shrinks!</div></div>`;
+    document.body.append(panel);
+    const toast = Object.assign(document.createElement("div"), { id: "bbToast", hidden: true });
+    toast.innerHTML = `<span></span><button type="button" id="bbJoin">Join</button><button type="button" id="bbToastX" title="Close">✖</button>`;
+    document.body.append(toast);
+    const cv = el("bbCv"), cx = cv.getContext("2d");
+    const card = document.createElement("div");
+    card.className = "arcCard";
+    card.innerHTML = `<b>🤼 Wobble Brawl</b><small>Original multiplayer stick-figure brawl, 2 to ${MAXP} people, about a minute. Bonk everyone off the platform; the winner gets ${PRIZE} 🪙.</small><small id="bbCardSt"></small><button type="button" id="bbCardBtn">▶ Open a round</button>`;
+    el("arcList").append(card);
+    const note = (t) => { el("bbCardSt").textContent = t; };
+    const status = (t) => { el("bbStatus").textContent = t; };
+
+    // ---- sound (tiny Web Audio blips, made on first click) ----
+    function tone(type, f0, f1, dur, vol = 0.12, delay = 0) {
+      if (!snd) return;
+      try {
+        ac ||= new (window.AudioContext || window.webkitAudioContext)();
+        if (ac.state === "suspended") ac.resume();
+        const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + delay;
+        o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+        g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur + 0.02);
+      } catch {}
+    }
+    const sJump = () => tone("sine", 280, 620, 0.13), sSwing = (v) => tone("square", 420, 140, 0.12, v ?? 0.07);
+    const sHit = () => { tone("sawtooth", 220, 50, 0.28, 0.16); tone("triangle", 160, 520, 0.3, 0.12, 0.05); };
+    const sFall = () => tone("sine", 900, 90, 0.8, 0.12);
+    const sWin = () => [523, 659, 784, 1047].forEach((f, i) => tone("square", f, f * 1.01, 0.16, 0.08, i * 0.12));
+    const sBeep = (hi) => tone("square", hi ? 880 : 440, hi ? 880 : 440, hi ? 0.3 : 0.12, 0.07);
+
+    // ---- stage ----
+    function plats(t) { // main platform shrinks after SHRINK s; the two ledges crumble away then
+      const shrink = clamp((t - SHRINK) / (ROUND - SHRINK), 0, 1), hw = 140 - shrink * 85;
+      const l = [{ x0: 240 - hw, x1: 240 + hw, y: 250, main: true }];
+      if (t < SHRINK) l.push({ x0: 50, x1: 140, y: 170 }, { x0: 340, x1: 430, y: 170 });
+      return l;
+    }
+    function mkPlayer(id, nm, i, n) {
+      const x = n > 1 ? 150 + (i * 180) / (n - 1) : 240;
+      return { id, name: nm, i, x, y: 250, tx: x, ty: 250, vx: 0, vy: 0, f: i % 2 ? -1 : 1, grounded: true, jumps: 0, stun: 0, rot: 0, spin: 0, bonkT: 0, cd: 0, hits: 0, immune: 0, ph: 0, out: false, last: Date.now(), flopT: 0 };
+    }
+    function setRoster(list) {
+      bb.roster = list;
+      bb.players = new Map(list.map(([id, nm], i) => [id, mkPlayer(id, nm, i, list.length)]));
+      bb.me = bb.players.get(myId) || null;
+      el("bbRoster").replaceChildren(...list.map(([id, nm], i) => { const s = document.createElement("span"); s.style.color = COLORS[i]; s.textContent = (id === myId ? "▶ " : "") + nm; return s; }));
+    }
+    function paintUi() {
+      const host = bb && bb.host === myId, st = bb?.state;
+      el("bbStart").hidden = !(st === "lobby" && host);
+      el("bbStart").disabled = !(bb?.roster.length >= 2);
+      el("bbAgain").hidden = st !== "over";
+      el("bbPad").style.visibility = st === "play" && bb.me && !bb.me.out ? "visible" : "hidden";
+    }
+
+    // ---- network in ----
+    const toastHide = () => { toast.hidden = true; };
+    function recv(m) {
+      if (!m || typeof m !== "object") return;
+      if (m.k === "id") {
+        if (typeof m.id !== "string" || m.id.length > 40) return;
+        if (bb && bb.state !== "over" && bb.myId !== m.id) finish(null, "Connection was reset, round over."); // reconnected: our old id is gone
+        myId = m.id; note(bb ? "" : "Nobody has opened a round."); return;
+      }
+      const from = str(m.from, 40), nm = str(m.name, 24) || "?", k = m.k, r = m.r;
+      if (!from || !Number.isInteger(r) || r < 1 || r > 1e9) return;
+      if (k === "open") {
+        open = { r, host: from, hostName: nm, at: Date.now() };
+        note(`${nm} opened a round.`); el("bbCardBtn").textContent = `▶ Join ${nm}'s round`;
+        if ((!bb || bb.state === "over") && panel.hidden) {
+          toast.querySelector("span").textContent = `🤼 ${nm} opened a Wobble Brawl round!`;
+          toast.hidden = false; clearTimeout(toast._t); toast._t = setTimeout(toastHide, 30000);
+        }
+        return;
+      }
+      if (!bb || bb.r !== r) return;
+      if (k === "join") {
+        if (bb.state === "lobby" && bb.host === myId && bb.roster.length < MAXP && !bb.roster.some(([id]) => id === from)) {
+          setRoster([...bb.roster, [from, nm]]); sendRoster("lobby"); paintUi(); status(`${bb.roster.length} in the lobby`);
+        }
+      } else if (k === "lobby" || k === "start") {
+        if (from !== bb.host || bb.state !== "lobby") return;
+        const list = Array.isArray(m.p) ? m.p.slice(0, MAXP).filter((e) => Array.isArray(e) && typeof e[0] === "string" && e[0].length <= 40 && typeof e[1] === "string").map((e) => [e[0], e[1].slice(0, 24)]) : [];
+        if (!list.length) return;
+        if (!list.some(([id]) => id === myId)) { close(true); alert("That Wobble Brawl round is full or already running."); return; }
+        setRoster(list);
+        if (k === "start") begin(); else { status(bb.host === myId ? "" : "Waiting for the host to start…"); paintUi(); }
+      } else if (bb.state === "play" || bb.state === "count") {
+        const p = bb.players.get(from);
+        if (!p || p === bb.me) return;
+        p.last = Date.now();
+        if (k === "pos") {
+          if (num(m.x, 2000) && num(m.y, 2000) && num(m.vx, 3000) && num(m.vy, 3000) && (m.f === 1 || m.f === -1)) { p.tx = m.x; p.ty = m.y; p.vx = m.vx; p.vy = m.vy; p.f = m.f; p.stun = m.s === 1 ? 0.2 : 0; }
+        } else if (k === "bonk") {
+          if (num(m.x, 2000) && num(m.y, 2000) && (m.f === 1 || m.f === -1)) { p.bonkT = 0.25; sSwing(0.04); bonkedBy(p, m.x, m.y, m.f); }
+        } else if (k === "out") { p.out = true; fx.push({ t: 1, x: clamp(p.x, 30, W - 30), y: H - 30, w: "BYE!", c: COLORS[p.i] }); }
+        else if (k === "leave") p.out = true;
+      }
+    }
+    function sendRoster(kind) { bbSend({ k: kind, r: bb.r, p: bb.roster.map(([id, nm]) => [id, nm]) }); }
+
+    // being bonked is decided here, by the one being hit
+    function bonkedBy(a, ax, ay, af) {
+      const me = bb.me;
+      if (bb.state !== "play" || !me || me.out || Date.now() < me.immune) return;
+      const rel = (me.x - ax) * af;
+      if (rel < -12 || rel > 54 || Math.abs(me.y - ay) > 40) return;
+      me.hits++; me.immune = Date.now() + 450;
+      me.vx = af * (250 + me.hits * 55); me.vy = -300 - Math.min(me.hits, 6) * 15;
+      me.stun = 0.55 + me.hits * 0.03; me.spin = af * 12; me.grounded = false;
+      shake = 0.25; sHit();
+      fx.push({ t: 0.8, x: clamp(me.x, 40, W - 40), y: me.y - 46, w: WORDS[(Math.random() * WORDS.length) | 0], c: COLORS[a.i] });
+    }
+
+    // ---- flow ----
+    function show() { el("arcClose")?.click(); toastHide(); panel.hidden = false; document.activeElement?.blur?.(); paintUi(); if (!raf) raf = requestAnimationFrame(loop); }
+    function unavailable() { const t = "Wobble Brawl is not available yet (the server needs an update). Try again a bit later."; note(t); alert(t); }
+    function openRound() {
+      if (!myId) return unavailable();
+      if (bb && bb.state !== "over") return show();
+      bb = { r: 1 + ((Math.random() * 1e9) | 0), host: myId, myId, state: "lobby", at: Date.now(), roster: [], players: new Map(), t: 0 };
+      setRoster([[myId, name]]); bbSend({ k: "open", r: bb.r });
+      send({ type: "chat", text: `🤼 ${name} opened a Wobble Brawl round! Join: 🕹️ Arcade → Wobble Brawl⁣game` });
+      status("1 in the lobby. Others have been invited; start when ready (2 to 6 people)."); show();
+    }
+    function joinRound() {
+      if (!myId) return unavailable();
+      if (bb && bb.state !== "over") return show();
+      if (!open || Date.now() - open.at > LOBBY * 1000) { note("No open round right now."); toastHide(); return alert("That round is over. Open a new one!"); }
+      bb = { r: open.r, host: open.host, myId, state: "lobby", at: Date.now(), roster: [], players: new Map(), t: 0 };
+      setRoster([]); bbSend({ k: "join", r: bb.r }); status("Joining…"); show();
+    }
+    function startNow() { if (bb?.state === "lobby" && bb.host === myId && bb.roster.length >= 2) { sendRoster("start"); begin(); } }
+    function begin() {
+      bb.state = "count"; bb.t = -COUNT; bb.beep = 4; sendAcc = 0; fx = []; setRoster(bb.roster);
+      status("Get ready…"); paintUi();
+    }
+    function finish(winner, msg) {
+      if (!bb || bb.state === "over") return;
+      bb.state = "over";
+      bbSend({ k: "leave", r: bb.r });
+      if (winner) {
+        status(`🏆 ${winner.name} wins!${winner === bb.me ? ` +${PRIZE} 🪙` : ""}`); sWin();
+        for (let i = 0; i < 40; i++) fx.push({ conf: 1, t: 2.5, x: Math.random() * W, y: -Math.random() * 60, vx: (Math.random() - 0.5) * 60, vy: 40 + Math.random() * 80, c: COLORS[i % 6] });
+        if (winner === bb.me && !bb.paid) { bb.paid = true; earn(PRIZE, "Wobble Brawl win 🤼"); }
+      } else status(msg || "Nobody wins this time. Draw!");
+      paintUi();
+    }
+    function close(silent) {
+      if (bb && bb.state !== "over") bbSend({ k: "leave", r: bb.r });
+      bb = null; panel.hidden = true; keys.l = keys.r = 0;
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      if (!silent) paintUi();
+    }
+
+    // ---- simulation of my own figure ----
+    function stepMe(p, dt, t) {
+      if (p.stun > 0) { p.stun -= dt; p.rot += p.spin * dt; p.vx *= Math.pow(p.grounded ? 0.04 : 0.5, dt); if (p.stun <= 0) { p.rot = 0; p.spin = 0; } }
+      else {
+        const dir = keys.r - keys.l, acc = p.grounded ? 1500 : 800;
+        p.vx += clamp(dir * 175 - p.vx, -acc * dt, acc * dt);
+        if (dir) p.f = dir;
+        if (jreq && p.jumps < 2) { p.vy = p.jumps ? -430 : -500; p.jumps++; p.grounded = false; p.squash = -0.3; sJump(); }
+        if (breq && p.cd <= 0) { p.bonkT = 0.25; p.cd = 0.55; sSwing(); bbSend({ k: "bonk", r: bb.r, x: Math.round(p.x), y: Math.round(p.y), f: p.f }); }
+      }
+      jreq = breq = false;
+      p.cd -= dt; p.bonkT = Math.max(0, p.bonkT - dt);
+      p.vy = Math.min(p.vy + 1300 * dt, 900);
+      const py = p.y;
+      p.x += p.vx * dt; p.y += p.vy * dt; p.grounded = false;
+      for (const pl of plats(t)) {
+        if (p.vy >= 0 && py <= pl.y + 1 && p.y >= pl.y && p.x > pl.x0 - 4 && p.x < pl.x1 + 4) {
+          if (p.stun > 0 && p.vy > 250) { p.vy = -p.vy * 0.35; tone("sine", 200, 320, 0.1, 0.06); } else { p.vy = 0; p.grounded = true; p.jumps = 0; if (p.squash === undefined || p.squash > -0.1) p.squash = 0.3; }
+          p.y = pl.y;
+        }
+      }
+      p.ph += Math.abs(p.vx) * dt * 0.07;
+      if (p.y > H + 90 || p.x < -60 || p.x > W + 60 || p.y < -260) { p.out = true; sFall(); bbSend({ k: "out", r: bb.r }); fx.push({ t: 1, x: clamp(p.x, 30, W - 30), y: H - 30, w: "BYE!", c: COLORS[p.i] }); keys.l = keys.r = 0; paintUi(); }
+    }
+    function stepRemote(p, dt) {
+      const k = Math.min(1, dt * 14);
+      p.tx += p.vx * dt * 0.5; p.ty += p.vy * dt * 0.5; // a little look-ahead between updates
+      p.x += (p.tx - p.x) * k; p.y += (p.ty - p.y) * k;
+      p.ph += Math.abs(p.vx) * dt * 0.07; p.bonkT = Math.max(0, p.bonkT - dt);
+      if (p.stun > 0) p.rot += 10 * p.f * dt; else p.rot = 0;
+      p.grounded = Math.abs(p.vy) < 30;
+    }
+
+    function loop(now) {
+      raf = requestAnimationFrame(loop);
+      const dt = Math.min(0.05, (now - (loop.last || now)) / 1000); loop.last = now;
+      if (panel.hidden) return;
+      if (bb) tick(dt);
+      draw(dt);
+    }
+    function tick(dt) {
+      const nowMs = Date.now();
+      if (bb.state === "lobby") {
+        const age = (nowMs - bb.at) / 1000;
+        if (bb.host === myId) {
+          if (age >= LOBBY / 2 && bb.roster.length >= 2) startNow();
+          else if (age >= LOBBY) finish(null, "Nobody joined in time.");
+        } else if (age >= LOBBY + 5) finish(null, "The host never started the round.");
+      } else if (bb.state === "count") {
+        const before = bb.t; bb.t += dt;
+        const c = Math.ceil(-bb.t);
+        if (c !== bb.beep && c > 0) { bb.beep = c; sBeep(false); }
+        if (bb.t >= 0) { bb.state = "play"; bb.t = 0; sBeep(true); for (const p of bb.players.values()) p.last = nowMs + 2000; status("BONK THEM!"); paintUi(); }
+      } else if (bb.state === "play") {
+        bb.t += dt;
+        for (const p of bb.players.values()) {
+          if (p.out) continue;
+          if (p === bb.me) stepMe(p, dt, bb.t); else { stepRemote(p, dt); if (nowMs - p.last > GONE) p.out = true; }
+        }
+        sendAcc += dt;
+        const me = bb.me;
+        if (me && !me.out && sendAcc >= 1 / 15) {
+          sendAcc = 0;
+          bbSend({ k: "pos", r: bb.r, x: Math.round(me.x), y: Math.round(me.y), vx: Math.round(me.vx), vy: Math.round(me.vy), f: me.f, s: me.stun > 0 ? 1 : 0 });
+        }
+        const alive = [...bb.players.values()].filter((p) => !p.out);
+        if (alive.length <= 1 && bb.t > 0.5) finish(alive[0] || null);
+        else if (bb.t >= ROUND) finish(null, "Time is up. Draw!");
+      }
+    }
+
+    // ---- drawing ----
+    function limb(x0, y0, x1, y1) { cx.beginPath(); cx.moveTo(x0, y0); cx.lineTo(x1, y1); cx.stroke(); }
+    function figure(p, t) {
+      const col = COLORS[p.i], f = p.f, fl = p.stun > 0, air = !p.grounded, sw = Math.sin(p.ph) * 8, flail = Math.sin(t * 28 + p.i * 2) * 14;
+      const sq = p.squash || 0; p.squash = sq * 0.85;
+      cx.save(); cx.translate(p.x, p.y - 17); cx.rotate(p.rot); cx.scale(1 - sq * 0.4, 1 + sq * 0.5);
+      cx.strokeStyle = col; cx.fillStyle = col; cx.lineWidth = 3.6; cx.lineCap = "round"; cx.lineJoin = "round";
+      limb(0, -6, 0, 6); // body
+      if (fl) { limb(0, 6, -6 + flail, 16); limb(0, 6, 6 - flail, 16); } // legs
+      else if (air) { limb(0, 6, -6, 14); limb(0, 6, 6, 11); }
+      else { limb(0, 6, -3 + sw, 17); limb(0, 6, 3 - sw, 17); }
+      if (fl) limb(0, -3, -9 - flail, -10 + flail * 0.4); else limb(0, -3, -f * 6 - sw * 0.5, 5); // free arm
+      // head with googly eyes
+      cx.fillStyle = "#fff"; cx.beginPath(); cx.arc(0, -13, 7.5, 0, 7); cx.fill(); cx.stroke();
+      cx.fillStyle = "#fff"; cx.strokeStyle = "#222"; cx.lineWidth = 1;
+      for (const ex of [-3, 3]) {
+        cx.beginPath(); cx.arc(ex, -14, 2.6, 0, 7); cx.fill(); cx.stroke();
+        cx.fillStyle = "#222"; cx.beginPath();
+        cx.arc(ex + (fl ? Math.sin(t * 30 + ex) * 1.2 : f * 1.1), -14 + (air ? -0.6 : 0.4) + (fl ? Math.cos(t * 26 + ex) * 1.2 : 0), 1.2, 0, 7); cx.fill(); cx.fillStyle = "#fff";
+      }
+      cx.strokeStyle = "#222"; cx.beginPath(); if (fl) cx.arc(0, -9, 1.8, 0, 7); else { cx.moveTo(-2, -9.5); cx.lineTo(2.5, -9.5 + (air ? -1 : 0.6)); } cx.stroke();
+      // arm + foam mallet
+      const pr = 1 - p.bonkT / 0.25, th = (p.bonkT > 0 ? (pr < 0.3 ? -40 - 50 * (pr / 0.3) : -90 + 200 * ((pr - 0.3) / 0.7)) : fl ? flail * 6 : -40 + Math.sin(p.ph) * 6) * Math.PI / 180;
+      const dx = f * Math.sin(th), dy = -Math.cos(th), hx = dx * 11, hy = -3 + dy * 11, tx = hx + dx * 14, ty = hy + dy * 14;
+      cx.strokeStyle = col; cx.lineWidth = 3.6; limb(0, -3, hx, hy);
+      cx.strokeStyle = "#7b4a2a"; cx.lineWidth = 2.6; limb(hx, hy, tx, ty);
+      cx.strokeStyle = "#ff5c8a"; cx.lineWidth = 8; cx.lineCap = "butt"; limb(tx - dy * 6, ty + dx * 6, tx + dy * 6, ty - dx * 6);
+      cx.restore();
+    }
+    function draw(dt) {
+      const t = bb && bb.t > 0 ? bb.t : 0, now = performance.now() / 1000;
+      const g = cx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#9fd4ff"); g.addColorStop(1, "#fff1c9");
+      cx.setTransform(2, 0, 0, 2, 0, 0);
+      if (shake > 0) { shake -= dt; cx.translate((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6); }
+      cx.fillStyle = g; cx.fillRect(-10, -10, W + 20, H + 20);
+      cx.fillStyle = "rgba(255,255,255,.85)";
+      for (const [x, y] of [[70, 50], [300, 36], [420, 90]]) { const xx = (x + now * 6) % (W + 120) - 60; for (const [ox, r] of [[0, 14], [14, 18], [30, 12]]) { cx.beginPath(); cx.arc(xx + ox, y, r, 0, 7); cx.fill(); } }
+      for (const pl of plats(t)) {
+        cx.fillStyle = "#8d5e3c"; cx.fillRect(pl.x0, pl.y, pl.x1 - pl.x0, pl.main ? 26 : 9);
+        cx.fillStyle = "#5fbf5a"; cx.fillRect(pl.x0 - 2, pl.y - 3, pl.x1 - pl.x0 + 4, 8);
+        cx.fillStyle = "rgba(0,0,0,.18)"; if (pl.main) for (let x = pl.x0 + 14; x < pl.x1 - 8; x += 38) cx.fillRect(x, pl.y + 12, 16, 4);
+      }
+      if (bb && bb.state === "play" && t > SHRINK - 4 && t < SHRINK + 1.5) { cx.fillStyle = "#c62828"; cx.font = "bold 16px sans-serif"; cx.textAlign = "center"; cx.fillText("THE GROUND IS CRUMBLING!", W / 2, 60); }
+      if (bb) {
+        for (const p of bb.players.values()) if (!p.out) figure(p, now);
+        cx.font = "bold 11px sans-serif"; cx.textAlign = "center"; cx.lineJoin = "round";
+        for (const p of bb.players.values()) {
+          if (p.out) continue;
+          const x = clamp(p.x, 24, W - 24), y = Math.max(14, p.y - 44), me = p === bb.me, label = (me ? "▼ " : "") + p.name;
+          cx.lineWidth = 3.5; cx.strokeStyle = "rgba(0,0,0,.75)"; cx.strokeText(label, x, y);
+          cx.fillStyle = me ? "#ffe45c" : "#fff"; cx.fillText(label, x, y);
+        }
+        cx.textAlign = "center"; cx.lineJoin = "round";
+        if (bb.state === "play") {
+          const left = Math.max(0, Math.ceil(ROUND - bb.t)), alive = [...bb.players.values()].filter((p) => !p.out).length;
+          cx.font = "bold 14px sans-serif"; cx.textAlign = "left"; cx.lineWidth = 3; cx.strokeStyle = "rgba(0,0,0,.7)";
+          const hud = `⏱ ${left}s   👤 ${alive}${bb.me?.out ? "   (you flew out, watch!)" : ""}`;
+          cx.strokeText(hud, 8, 18); cx.fillStyle = "#fff"; cx.fillText(hud, 8, 18);
+        } else if (bb.state === "count") {
+          const n = Math.ceil(-bb.t); cx.font = "bold 64px sans-serif"; cx.lineWidth = 6; cx.strokeStyle = "#222"; cx.fillStyle = "#fff";
+          cx.strokeText(String(n), W / 2, 130); cx.fillText(String(n), W / 2, 130);
+        }
+      }
+      for (let i = fx.length - 1; i >= 0; i--) {
+        const e = fx[i]; e.t -= dt; if (e.t <= 0) { fx.splice(i, 1); continue; }
+        if (e.conf) { e.x += e.vx * dt; e.y += e.vy * dt; cx.fillStyle = e.c; cx.fillRect(e.x, e.y, 6, 4); continue; }
+        e.y -= 30 * dt; cx.globalAlpha = Math.min(1, e.t * 2); cx.font = "bold 22px sans-serif"; cx.textAlign = "center"; cx.lineWidth = 4; cx.strokeStyle = "#222"; cx.fillStyle = e.c;
+        cx.strokeText(e.w, e.x, e.y); cx.fillText(e.w, e.x, e.y); cx.globalAlpha = 1;
+      }
+    }
+
+    // ---- input ----
+    const KEYS = { ArrowLeft: "l", a: "l", A: "l", ArrowRight: "r", d: "r", D: "r", ArrowUp: "j", w: "j", W: "j", " ": "b", Enter: "b", x: "b" };
+    function press(k, down) {
+      if (k === "l" || k === "r") keys[k] = down ? 1 : 0;
+      else if (down && k === "j") jreq = true;
+      else if (down && k === "b") breq = true;
+    }
+    document.addEventListener("keydown", (e) => {
+      if (panel.hidden) return;
+      if (e.key === "Escape") { close(); return; }
+      const k = KEYS[e.key];
+      if (!k || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
+      e.preventDefault(); if (!e.repeat) press(k, true);
+    });
+    document.addEventListener("keyup", (e) => { const k = KEYS[e.key]; if (k && !panel.hidden) press(k, false); });
+    window.addEventListener("blur", () => { keys.l = keys.r = 0; });
+    for (const b of el("bbPad").querySelectorAll("button")) {
+      const k = b.dataset.k, up = () => { press(k, false); b.classList.remove("on"); };
+      b.addEventListener("pointerdown", (e) => { e.preventDefault(); b.setPointerCapture?.(e.pointerId); press(k, true); b.classList.add("on"); });
+      b.addEventListener("pointerup", up); b.addEventListener("pointercancel", up); b.addEventListener("lostpointercapture", up);
+      b.addEventListener("contextmenu", (e) => e.preventDefault());
+    }
+    el("bbStart").onclick = startNow;
+    el("bbAgain").onclick = () => { bb = null; openRound(); };
+    el("bbX").onclick = () => close();
+    el("bbSnd").onclick = () => { snd = !snd; el("bbSnd").textContent = snd ? "🔊" : "🔇"; };
+    el("bbCardBtn").onclick = () => { if (open && Date.now() - open.at < LOBBY * 1000 && !(bb && bb.state !== "over")) joinRound(); else openRound(); };
+    el("bbJoin").onclick = joinRound;
+    el("bbToastX").onclick = toastHide;
+    panel.addEventListener("click", (e) => { if (e.target === panel) close(); });
+    window.brawlRecv = recv; // called from the websocket handler
+  }
+  // ---- end Wobble Brawl JS ----
 </script>
 <!-- ===== MSN theme (kanban #57): chat line tagging. ===== -->
 <script>
