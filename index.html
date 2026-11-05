@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.81">
+<meta name="app-version" content="2026-10-30.82">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tımarhane</title>
 <style>
@@ -21,9 +21,6 @@
   #status { font-size: 13px; color: var(--muted); margin-bottom: .5rem; }
   #controls { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin-bottom: .75rem; }
   #notice { color: var(--warn); font-size: 13px; }
-  #mystBtn { position: fixed; left: 0; top: 0; z-index: 4; padding: .2rem .6rem; font-size: 12px; white-space: nowrap; color: #e9dcff; background: linear-gradient(135deg, #1c0f33, #43206e); border: 1px solid #8a5cd6; border-radius: 999px; animation: mystPulse 2.8s ease-in-out infinite; }
-  @keyframes mystPulse { 0%, 100% { box-shadow: 0 0 3px #8a5cd6; } 50% { box-shadow: 0 0 12px #b48cff; } }
-  @media (prefers-reduced-motion: reduce) { #mystBtn { animation: none; box-shadow: 0 0 6px #8a5cd6; } }
   #listenBar { background: #b3261e; color: #fff; border-radius: 4px; padding: .2rem .6rem; margin-bottom: .5rem; font-size: 13px; }
   #devPick:not([hidden]) { display: flex; gap: .5rem; flex-wrap: wrap; } #devPick label[hidden] { display: none; } #devPick select { max-width: 11rem; padding: .3rem; }
   #strip { display: flex; gap: .5rem; align-items: center; }
@@ -430,7 +427,10 @@
   #bbToast[hidden] { display: none; }
   #bbToast button { padding: .25rem .6rem; }
   /* ---- end Wobble Brawl CSS ---- */
-  #fxSel.fxon { outline: 2px solid #f5a623; background: #f5a62333; }
+  #fxWrap { position: relative; display: inline-block; } #fxWrap[hidden], #fxMenu[hidden] { display: none; }
+  #fxMenu { position: absolute; left: 0; top: 100%; margin-top: 2px; z-index: 30; display: flex; flex-direction: column; gap: 1px; min-width: 100%; box-sizing: border-box; padding: 2px; background: var(--bg); border: 1px solid var(--border); border-radius: 3px; box-shadow: 0 2px 8px rgba(20, 60, 130, .35); }
+  #fxMenu button { text-align: left; white-space: nowrap; }
+  #fxMenu button::before { content: "✓"; visibility: hidden; margin-right: .35em; } #fxMenu button[aria-checked="true"]::before { visibility: visible; }
 </style>
 <!-- ===== MSN theme (kanban #57, #105): CSS. The only theme, light and dark. ===== -->
 <script>document.documentElement.classList.add("msn"); try { let t = localStorage.getItem("uiTheme"); if (t !== "msn" && t !== "msn-dark") { t = localStorage.getItem("theme") === "light" ? "msn" : "msn-dark"; localStorage.setItem("uiTheme", t); } if (t === "msn-dark") document.documentElement.classList.add("msn-dark"); } catch { document.documentElement.classList.add("msn-dark"); } /* before first paint: no flash. MSN is the only theme (kanban #105): uiTheme is "msn" (light) or "msn-dark"; anything older takes its light/dark from the old "theme" key, default dark */ /* update-check v2 */</script>
@@ -479,6 +479,19 @@
   html.msn #f { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "tb tb" "in send" "in img"; gap: 4px; }
   html.msn #f .row2 { grid-area: tb; gap: 2px; padding: 2px 4px; background: var(--msn-pane); border: 1px solid #b6c9e4; border-radius: 3px; }
   html.msn #f .row2 button { border-color: transparent; background: none; box-shadow: none; padding: 2px 6px; font-size: 11px; }
+  html.msn #fxMenu button { border-color: transparent; background: none; box-shadow: none; padding: 2px 8px 2px 5px; }
+  html.msn #fxMenu button:hover { border-color: #8aa5cc; background: linear-gradient(#ffffff 0%, #eaf4fd 48%, #cfe6fa 52%, #dcedfb 100%); }
+  html.msn #fxBtn.fxon { font-weight: bold; border-color: #2c628b; background: linear-gradient(#e5f4fc 0%, #c4e5f6 48%, #98d1ef 52%, #68b3db 100%); box-shadow: inset 0 1px 2px rgba(20, 60, 130, .35); }
+  /* per-person volume (#100, restyled #116): the fill follows --v, set by volBar; -webkit and -moz rules must stay separate selectors */
+  html.msn .tile .volbar { color: #15315b; background: linear-gradient(rgba(255, 255, 255, .95), rgba(222, 234, 250, .95)); border: 1px solid #8aa5cc; border-radius: 3px; padding: 1px 5px; font-size: 11px; }
+  html.msn .tile .volbar input { -webkit-appearance: none; appearance: none; width: 80px; height: 16px; margin: 0; padding: 0; background: none; border: none; outline: none; cursor: pointer; --vtrack: linear-gradient(#cfdbeb, #f6f9fe); --vfill: linear-gradient(#7dbdf0, #2f74c4); --vedge: #7f9db9; --vthumb: linear-gradient(#ffffff 0%, #eef4fc 48%, #c6d9f2 52%, #dbe7f7 100%); --vthumbedge: #3c7fb1; }
+  html.msn .tile .volbar input::-webkit-slider-runnable-track { box-sizing: border-box; height: 8px; border: 1px solid var(--vedge); border-radius: 4px; background: var(--vfill) 0 0 / var(--v, 100%) 100% no-repeat, var(--vtrack); }
+  html.msn .tile .volbar input::-moz-range-track { box-sizing: border-box; height: 8px; border: 1px solid var(--vedge); border-radius: 4px; background: var(--vfill) 0 0 / var(--v, 100%) 100% no-repeat, var(--vtrack); }
+  html.msn .tile .volbar input::-webkit-slider-thumb { -webkit-appearance: none; box-sizing: border-box; width: 11px; height: 14px; margin-top: -4px; border: 1px solid var(--vthumbedge); border-radius: 3px; background: var(--vthumb); box-shadow: 0 1px 2px rgba(0, 0, 0, .35); }
+  html.msn .tile .volbar input::-moz-range-thumb { box-sizing: border-box; width: 11px; height: 14px; border: 1px solid var(--vthumbedge); border-radius: 3px; background: var(--vthumb); box-shadow: 0 1px 2px rgba(0, 0, 0, .35); }
+  html.msn .tile .volbar input:hover { --vthumbedge: #2c628b; --vthumb: linear-gradient(#f4fbff 0%, #e2f3fd 48%, #bde4fb 52%, #a7d9f5 100%); }
+  html.msn .tile .volbar input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px #5b9df0; }
+  html.msn .tile .volbar input:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 2px #5b9df0; }
   html.msn #f .row2 button:hover { border-color: #8aa5cc; background: linear-gradient(#ffffff 0%, #eaf4fd 48%, #cfe6fa 52%, #dcedfb 100%); }
   html.msn #coins { margin-left: auto; padding-right: 4px; font-size: 11px; }
   html.msn #t { grid-area: in; min-width: 0; min-height: 54px; padding: 4px 6px; font-size: 13px; }
@@ -535,6 +548,13 @@
   html.msn.msn-dark #log > .msg > .time { color: #7f90aa; }
   html.msn.msn-dark #log > .msg > .from[data-name]::before { color: #9aabc4; }
   html.msn.msn-dark #f .row2 { border-color: #2d4063; }
+  html.msn.msn-dark #fxMenu button { border-color: transparent; background: none; box-shadow: none; }
+  html.msn.msn-dark #fxMenu button:hover { border-color: #3d5680; background: linear-gradient(#2c3c5a 0%, #26375a 48%, #1e2f4e 52%, #223454 100%); }
+  html.msn.msn-dark #fxMenu { box-shadow: 0 2px 8px rgba(0, 0, 0, .6); }
+  html.msn.msn-dark #fxBtn.fxon { border-color: #7fb3f5; background: linear-gradient(#1d3358 0%, #1a2e50 48%, #16284a 52%, #1c3256 100%); box-shadow: inset 0 1px 2px rgba(0, 0, 0, .5); }
+  html.msn.msn-dark .tile .volbar { color: #dce7f7; background: linear-gradient(rgba(36, 50, 76, .92), rgba(22, 32, 52, .92)); border-color: #3d5680; }
+  html.msn.msn-dark .tile .volbar input { --vtrack: linear-gradient(#0a101b, #18233a); --vfill: linear-gradient(#6aaef0, #2b63ad); --vedge: #3d5680; --vthumb: linear-gradient(#4a6288 0%, #3a5075 48%, #2b3e60 52%, #33486c 100%); --vthumbedge: #7fa3d6; }
+  html.msn.msn-dark .tile .volbar input:hover { --vthumbedge: #a9c8f2; --vthumb: linear-gradient(#5d7dad 0%, #4b6a9b 48%, #3a5786 52%, #456494 100%); }
   html.msn.msn-dark #f .row2 button { background: none; border-color: transparent; box-shadow: none; }
   html.msn.msn-dark #f .row2 button:hover { border-color: #3d5680; background: linear-gradient(#2c3c5a 0%, #26375a 48%, #1e2f4e 52%, #223454 100%); }
   html.msn.msn-dark #stage, html.msn.msn-dark .tile { border-color: #34496b; box-shadow: 0 1px 6px rgba(0, 0, 0, .55); }
@@ -558,7 +578,6 @@
 <div id="ytToast" hidden>🎬 A movie is playing — <button type="button" id="ytJoin">Join</button><button type="button" id="ytToastX" title="Dismiss">✖</button></div><div id="cinema" hidden><div class="bar"><b>🎬 Cinema</b><button type="button" id="cinemaClose" title="Close">✖</button></div><div id="ytbox"></div></div>
 <div id="jukebox" hidden role="status"><div class="jkbox" aria-hidden="true"><span class="jknote">♪</span><span class="jknote">♫</span></div><span id="jukeInfo"></span><button type="button" id="jukeMute" title="Mute the jukebox on this device only"></button><button type="button" id="jukeStop" title="Stop the song for everyone (10 coins)">🛑 10 🪙</button></div><div id="jukeFrame" aria-hidden="true"></div>
 <div id="viewer" hidden title="Click or press Esc to close"><img alt=""></div>
-<button id="mystBtn" type="button">🔮 Do not press</button>
 <div id="status">connecting…</div>
 <div id="leaders"></div>
 <div id="controls">
@@ -568,7 +587,7 @@
   <button id="flipBtn" hidden title="Switch between front and rear camera">🔄 Flip camera</button>
   <button id="shareBtn" hidden>🖥️ Share screen</button>
   <button id="listenBtn" hidden type="button" title="Off unless you turn it on. Listens to your own mic for feature requests and posts those sentences to the chat.">🎙️ Listen</button>
-  <select id="fxSel" hidden title="Voice effect for what others hear from you. Resets to Normal on every page load."><option>Normal</option><option>Karaoke</option><option>Robot</option><option>Chipmunk</option><option>Deep</option></select>
+  <span id="fxWrap" hidden><button id="fxBtn" type="button" aria-haspopup="menu" aria-expanded="false" title="Voice effect for what others hear from you. Resets to Normal on every page load.">🎭 Voice effect</button><div id="fxMenu" role="menu" hidden></div></span>
   <button id="devBtn" hidden type="button" title="Choose microphone, camera and speaker">🎛️ Devices</button>
   <span id="devPick" hidden><label title="Microphone">🎤 <select id="dev-audioinput"></select></label><label title="Camera">📷 <select id="dev-videoinput"></select></label><label title="Speaker">🔊 <select id="dev-audiooutput"></select></label></span>
   <button id="theme" type="button">Light mode</button>
@@ -589,7 +608,7 @@
 </div>
 <div id="chatcol">
 <div id="log"></div>
-<form id="f"><input id="t" autocomplete="off" placeholder="Say something" autofocus><button>Send</button><button type="button" id="imgBtn" title="Send an image to everyone in the call (or paste one into the message box)">🖼️ Image</button><div class="row2"><button type="button" id="giftBtn">🎁 Gift</button><button type="button" id="sfxBtn">🔊 Sound</button><button type="button" id="jukeBtn" title="Play a YouTube song for everyone (5 coins)">🎵 Jukebox</button><button type="button" id="jamBtn" title="Make music together">🎹 Jam</button><button type="button" id="nudgeBtn" title="Shake everyone's screen (like MSN)">📳 Nudge</button><button type="button" id="marketBtn">🛒 Market</button><button type="button" id="invBtn">🎒 Inventory<span id="invBadge"></span></button><button type="button" id="gameBtn">🎮 Games</button><button type="button" id="bankBtn">🏛️ Bank</button><span id="coins" title="Your coins"></span><input type="file" id="imgFile" accept="image/*" hidden></div></form>
+<form id="f"><input id="t" autocomplete="off" placeholder="Say something" autofocus><button>Send</button><button type="button" id="imgBtn" title="Send an image to everyone in the call (or paste one into the message box)">🖼️ Image</button><div class="row2"><button type="button" id="giftBtn">🎁 Gift</button><button type="button" id="sfxBtn">🔊 Sound</button><button type="button" id="jukeBtn" title="Play a YouTube song for everyone (5 coins)">🎵 Jukebox</button><button type="button" id="jamBtn" title="Make music together">🎹 Jam</button><button type="button" id="nudgeBtn" title="Shake everyone's screen (like MSN)">📳 Nudge</button><button type="button" id="marketBtn">🛒 Market</button><button type="button" id="invBtn">🎒 Inventory<span id="invBadge"></span></button><button type="button" id="gameBtn">🎮 Games</button><button type="button" id="bankBtn">🏛️ Bank</button><button type="button" id="mystBtn">🔮 Do not press</button><span id="coins" title="Your coins"></span><input type="file" id="imgFile" accept="image/*" hidden></div></form>
 <div id="sfxPanel" hidden></div>
 <div id="jukePanel" hidden><input id="jukeUrl" autocomplete="off" placeholder="Paste a YouTube link"><button type="button" id="jukePlay">🎵 Play · 5 🪙</button></div>
 <div id="marketPanel" hidden>
@@ -849,7 +868,7 @@
     const bar = document.createElement("div"); bar.className = "volbar"; bar.title = `Volume for ${name} (only you hear this)`;
     const icon = document.createElement("span"), r = document.createElement("input"), out = document.createElement("output");
     r.type = "range"; r.min = 0; r.max = 100; r.step = 5; r.value = Math.round(video.volume * 100); r.setAttribute("aria-label", `Volume for ${name}`);
-    const show = () => { icon.textContent = video.volume === 0 ? "🔇" : "🔊"; out.textContent = r.value + "%"; };
+    const show = () => { icon.textContent = video.volume === 0 ? "🔇" : "🔊"; out.textContent = r.value + "%"; r.style.setProperty("--v", r.value + "%"); };
     r.oninput = () => {
       video.volume = r.value / 100; show();
       try { const o = JSON.parse(localStorage.getItem(volKey) || "{}"); o[name] = video.volume; localStorage.setItem(volKey, JSON.stringify(o)); } catch {}
@@ -1022,7 +1041,7 @@
     camBtn.hidden = !hasCam;
     shareBtn.hidden = false;
     showFlip();
-    devBtn.hidden = false; fxSel.hidden = false;
+    devBtn.hidden = false; fxWrap.hidden = false;
     listenBtn.hidden = false;
     fillDevs();
     applyAv();
@@ -1045,7 +1064,7 @@
     videos.replaceChildren();
     if (notifyServer) send({ type: "leave-call" });
     joinBtn.textContent = "Join call";
-    fxName = fxSel.value = "Normal"; fxApply(); fxSel.hidden = true; // effect resets to Normal when you leave (#109)
+    fxName = "Normal"; fxApply(); fxWrap.hidden = fxMenu.hidden = true; // effect resets to Normal when you leave (#109)
     micBtn.hidden = camBtn.hidden = shareBtn.hidden = flipBtn.hidden = devBtn.hidden = devPick.hidden = true;
     micBtn.textContent = "Mute";
     camBtn.textContent = "Camera off";
@@ -1079,7 +1098,7 @@
   // Normal sends the raw mic track untouched. An effect runs the raw mic through Web Audio into a MediaStreamDestination
   // (never to the speakers, so no feedback) and replaceTracks that onto the audio senders (no renegotiation).
   // localStream keeps the raw mic, so the meter, Mute, /mute and the device picker keep working; fxSync copies Mute onto the effect track. ----
-  const fxSel = $("fxSel");
+  const fxWrap = $("fxWrap"), fxBtn = $("fxBtn"), fxMenu = $("fxMenu");
   const fxSenders = (p) => p.pc.getSenders().filter((x) => x !== p.screenTx?.sender && x.track?.kind === "audio");
   function fxSync() {
     const raw = localStream?.getAudioTracks()[0];
@@ -1138,10 +1157,27 @@
     }
     const t = fxTrack || raw;
     if (t) for (const p of peers.values()) for (const x of fxSenders(p)) if (x.track !== t) x.replaceTrack(t).catch(() => {});
-    fxSel.classList.toggle("fxon", fxName !== "Normal");
+    fxBtn.classList.toggle("fxon", fxName !== "Normal");
+    fxBtn.textContent = "🎭 " + (fxName !== "Normal" ? fxName : "Voice effect");
+    for (const b of fxMenu.children) b.setAttribute("aria-checked", b.textContent === fxName);
     paintMe();
   }
-  fxSel.onchange = () => { fxName = fxSel.value; fxApply(); applyAv(); };
+  const fxOpen = (on) => {
+    fxMenu.hidden = !on; fxBtn.setAttribute("aria-expanded", on);
+    if (!on) return;
+    fxMenu.style.left = "0"; // keep it on screen when the button sits near the right edge
+    const over = fxMenu.getBoundingClientRect().right - document.documentElement.clientWidth + 6;
+    if (over > 0) fxMenu.style.left = `${-over}px`;
+  };
+  fxMenu.append(...["Normal", "Karaoke", "Robot", "Chipmunk", "Deep"].map((n) => {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = n;
+    b.setAttribute("role", "menuitemradio"); b.setAttribute("aria-checked", n === fxName);
+    b.onclick = () => { fxOpen(false); if (n !== fxName) { fxName = n; fxApply(); applyAv(); } };
+    return b;
+  }));
+  fxBtn.onclick = () => fxOpen(fxMenu.hidden);
+  document.addEventListener("pointerdown", (e) => { if (!fxMenu.hidden && !fxWrap.contains(e.target)) fxOpen(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !fxMenu.hidden) { fxOpen(false); fxBtn.focus(); } });
 
   // ---- passive listening (kanban #95): opt-in per person, off after every reload (never saved), only while in the call.
   // Browser speech recognition (tr-TR) on this person's own mic. Final sentences go through a keyword filter here in the page:
@@ -1208,51 +1244,47 @@
     tag(document.querySelector("#videos .tile.self"), name);
     for (const p of peers.values()) tag(p.tile, p.name);
   }
-  // ---- mystery button (kanban #102): deliberately has no click handler anywhere, so a click or Enter that does land does nothing.
-  // It jumps away from the pointer or goes disabled for a moment. Its spots avoid other controls, and it drifts back near the title when left alone. ----
-  const mystBtn = $("mystBtn");
-  let mystQuiet = 0;
-  const mystFree = (x, y, taken) => {
-    const { width: w, height: h } = mystBtn.getBoundingClientRect(), d = document.documentElement;
-    return x >= 4 && y >= 4 && x + w <= d.clientWidth - 4 && y + h <= d.clientHeight - 4
-      && !taken.some((r) => x < r.right + 6 && x + w > r.left - 6 && y < r.bottom + 6 && y + h > r.top - 6);
-  };
-  const mystTitle = () => { const g = document.createRange(); g.selectNodeContents(document.querySelector("h1")); return g.getBoundingClientRect(); }; // the text, the h1 box is full width
-  const mystTaken = () => [mystTitle(), ...[...document.querySelectorAll("#me, #jukebox, #updBanner, button, input, select, textarea, a")]
-    .filter((el) => el !== mystBtn).map((el) => el.getBoundingClientRect()).filter((r) => r.width)];
-  const mystPut = (x, y) => { mystBtn.style.left = `${Math.round(x)}px`; mystBtn.style.top = `${Math.round(y)}px`; };
-  function mystHop(px = -999, py = -999) {
-    const { width: w, height: h } = mystBtn.getBoundingClientRect(), d = document.documentElement, taken = mystTaken();
-    let spot = null;
-    for (let i = 0; i < 40; i++) {
-      const x = 4 + Math.floor(Math.random() * Math.max(1, d.clientWidth - w - 8)), y = 4 + Math.floor(Math.random() * Math.max(1, d.clientHeight - h - 8));
-      if (px > x - 40 && px < x + w + 40 && py > y - 40 && py < y + h + 40) continue; // never under the pointer
-      spot = [x, y];
-      if (mystFree(x, y, taken)) break;
+  // ---- mystery button (kanban #102, #116): deliberately has no click handler anywhere, so a click or Enter that does land does nothing.
+  // As the pointer nears it, the chat row reorders so it's somewhere else. Uses CSS order, so the DOM and Tab order never change. Touch: a tap shuffles.
+  const mystBtn = $("mystBtn"), mystRow = mystBtn.parentElement, MYST_NEAR = 36;
+  let mystLastD = Infinity, mystBack = 0, mystAt = 0, mystOn = false;
+  const mystDist = (el, x, y) => { const r = el.getBoundingClientRect(); return Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom)); };
+  const mystBtns = () => [...mystRow.querySelectorAll(":scope > button")];
+  const mystNormal = () => { clearTimeout(mystBack); mystBack = 0; mystOn = false; mystLastD = Infinity; for (const el of mystRow.children) el.style.order = ""; };
+  const mystLater = (ms) => { if (mystOn && !mystBack) mystBack = setTimeout(mystNormal, ms); };
+  function mystShuffle(x, y) { // random orders, keeping only ones that leave the row's height alone; stops at the first that's clear of the pointer
+    const btns = mystBtns(), h = mystRow.offsetHeight, before = btns.map((b) => b.style.order);
+    const set = (o) => btns.forEach((b, i) => { b.style.order = o[i]; });
+    let best = null, bestD = -1;
+    for (const el of mystRow.children) if (!btns.includes(el)) el.style.order = btns.length; // the balances stay at the end
+    for (let n = 0; n < 40 && bestD <= MYST_NEAR; n++) {
+      const o = btns.map((_, i) => i);
+      for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; }
+      set(o);
+      if (mystRow.offsetHeight !== h) continue;
+      const d = mystDist(mystBtn, x, y);
+      if (d > bestD) { best = o; bestD = d; }
     }
-    if (spot) mystPut(...spot);
+    set(best || before);
+    mystOn = true; mystAt = Date.now(); mystLastD = mystDist(mystBtn, x, y);
   }
-  function mystDodge(px, py) {
-    if (mystBtn.disabled) return;
-    mystQuiet = Date.now() + 8000;
-    if (Math.random() >= .2) return mystHop(px, py);
-    mystBtn.disabled = true;
-    setTimeout(() => { mystBtn.disabled = false; mystQuiet = Date.now() + 8000; if (mystBtn.matches(":hover")) mystHop(px, py); }, 1200);
-  }
-  function mystSettle(force) { // back near the title when left alone; on resize, also back on screen
-    if (force !== true && (Date.now() < mystQuiet || mystBtn.matches(":hover"))) return;
-    const r = mystBtn.getBoundingClientRect(), t = mystTitle(), me = $("me").getBoundingClientRect(), taken = mystTaken();
-    const home = [[t.right + 10, t.top + (t.height - r.height) / 2], [me.left - r.width - 10, me.top + (me.height - r.height) / 2], [me.right - r.width, me.bottom + 6]].find(([x, y]) => mystFree(x, y, taken));
-    if (home) mystPut(...home);
-    else if (!mystFree(r.left, r.top, taken)) mystHop();
-  }
-  // mousemove, not mouseenter: a hop can leave the browser thinking the pointer never left, so no second enter would fire
-  mystBtn.addEventListener("mousemove", (e) => mystDodge(e.clientX, e.clientY));
-  // preventDefault: otherwise the tap's click would land on whatever is under the spot it just left
-  mystBtn.addEventListener("touchstart", (e) => { e.preventDefault(); const t = e.touches[0]; mystDodge(t.clientX, t.clientY); }, { passive: false });
-  window.addEventListener("resize", () => mystSettle(true));
-  setInterval(mystSettle, 4000);
-  mystSettle(true);
+  document.addEventListener("pointermove", (e) => {
+    if (e.pointerType === "touch") return;
+    const x = e.clientX, y = e.clientY;
+    if (mystDist(mystRow, x, y) > MYST_NEAR) { mystLastD = Infinity; return mystLater(1000); } // well clear of the row: normal order again soon
+    clearTimeout(mystBack); mystBack = 0;
+    const d = mystDist(mystBtn, x, y), last = mystLastD; mystLastD = d;
+    if (e.buttons || d > MYST_NEAR) return; // never mid-click
+    if (d > 0 && (d >= last || mystBtns().some((b) => b !== mystBtn && mystDist(b, x, y) <= d))) return; // moving away, or heading for a different button
+    mystShuffle(x, y);
+  }, { passive: true });
+  document.documentElement.addEventListener("mouseleave", () => mystLater(1000));
+  mystBtn.addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse") mystShuffle(e.clientX, e.clientY); }); // the pointer never moved, say after the row reflowed
+  // preventDefault: the tap's click would otherwise land on whichever button just moved here
+  mystBtn.addEventListener("touchstart", (e) => { e.preventDefault(); const t = e.touches[0]; clearTimeout(mystBack); mystBack = 0; mystShuffle(t.clientX, t.clientY); mystLater(2500); }, { passive: false });
+  mystRow.addEventListener("pointerdown", (e) => { if (e.pointerType === "touch" && mystBack) { clearTimeout(mystBack); mystBack = 0; mystLater(2500); } }); // don't move things under a finger that's tapping
+  // a click right after a shuffle was aimed at the mystery button, so it shouldn't set off whatever just moved under the pointer
+  mystRow.addEventListener("click", (e) => { if (Date.now() - mystAt < 400) { e.stopPropagation(); e.preventDefault(); } }, true);
   listenBtn.onclick = () => {
     if (!SpeechRec) { notice.textContent = "Listening needs speech recognition, which this browser doesn't have (Firefox, for example). Try Chrome, Edge or Safari."; return; }
     listenErrs = 0; listenErr = "";
