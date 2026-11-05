@@ -579,7 +579,7 @@
   "id": 97,
   "title": "jam uygulamasına öyle bir özellik koy ki bizim yaptığımızı daha polished hale getirip alternatifler olarak versin, orjinali de korusun, ux'i iyi düşün",
   "by": "hasan",
-  "status": "doing"
+  "status": "done"
  },
  {
   "id": 98,
@@ -603,6 +603,6 @@
   "id": 101,
   "title": "Grid görüntüde herkes hareket ediyor konuşunca. herkesin yeri sabit olsun",
   "by": "emo",
-  "status": "todo"
+  "status": "doing"
  }
 ]
