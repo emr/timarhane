@@ -729,6 +729,12 @@
   "id": 122,
   "title": "banka neden sunucuda değil kullanıcılar durumu keşfetti kendilerine sınırsız item ve para basıyorlar!! onları acil sunucuya taşı ve herkesin son geçerli varlıklarını kaydet",
   "by": "emo",
-  "status": "doing"
+  "status": "done"
+ },
+ {
+  "id": 123,
+  "title": "Ekonomi 2. adım: casino sonuçları ve Borsa sunucuya (şu an Borsa kapalı, casino kazançları saatlik sınırlı)",
+  "by": "emo",
+  "status": "todo"
  }
 ]
