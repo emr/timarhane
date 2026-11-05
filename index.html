@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.74">
+<meta name="app-version" content="2026-10-30.75">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tımarhane</title>
 <style>
@@ -10,8 +10,6 @@
   :root { --bg: #121417; --fg: #e6e6e6; --muted: #9aa0a6; --border: #3a3f45; --input: #1e2227; --btn: #2a2f36; --stagebg: #0b0c0e;
     --blue: #58a6ff; --green: #3fb950; --pink: #ff6fa8; --gold: #e3b341; --orange: #f0883e; --purple: #bc8cff; --teal: #39c5cf; --red: #ff7b72;
     --accent: var(--blue); --ok: var(--green); --warn: var(--orange); --overlay: rgba(0, 0, 0, .55); color-scheme: dark; }
-  :root.light { --bg: #ffffff; --fg: #111111; --muted: #666666; --border: #cccccc; --input: #ffffff; --btn: #efefef; --stagebg: #111111;
-    --blue: #0969da; --green: #1a7f37; --pink: #c2185b; --gold: #9a6700; --orange: #bc4c00; --purple: #8250df; --teal: #0e7c86; --red: #cf222e; color-scheme: light; }
   body { background: var(--bg); color: var(--fg); }
   input, button { background: var(--input); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; }
   button { background: var(--btn); }
@@ -373,20 +371,9 @@
   #arcCredit a { color: inherit; }
   /* ---- end Arcade CSS ---- */
 </style>
-<!-- ===== MSN theme + theme picker (kanban #57): CSS. The JS block is at the end of <body>. ===== -->
-<script>try { const t = localStorage.getItem("uiTheme"); if (t === "msn" || t === "msn-dark") document.documentElement.classList.add("msn"); if (t === "msn-dark") document.documentElement.classList.add("msn-dark"); } catch {} /* before first paint: no flash */ /* update-check v2 */</script>
+<!-- ===== MSN theme (kanban #57, #105): CSS. The only theme, light and dark. ===== -->
+<script>document.documentElement.classList.add("msn"); try { let t = localStorage.getItem("uiTheme"); if (t !== "msn" && t !== "msn-dark") { t = localStorage.getItem("theme") === "light" ? "msn" : "msn-dark"; localStorage.setItem("uiTheme", t); } if (t === "msn-dark") document.documentElement.classList.add("msn-dark"); } catch { document.documentElement.classList.add("msn-dark"); } /* before first paint: no flash. MSN is the only theme (kanban #105): uiTheme is "msn" (light) or "msn-dark"; anything older takes its light/dark from the old "theme" key, default dark */ /* update-check v2 */</script>
 <style id="msn-theme">
-  /* ⚙️ next to the coins in the top-right box + its settings popup (both themes) */
-  #themeGear { padding: 0 .1rem; border: 0; background: none; font-size: 15px; line-height: 1; transition: transform .2s; }
-  #themeGear:hover { transform: rotate(40deg); }
-  #themePop { position: fixed; z-index: 30; min-width: 210px; background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 28px rgba(0, 0, 0, .4); font-size: 14px; overflow: hidden; }
-  #themePop[hidden] { display: none; }
-  #themePop .thead { padding: .45rem .8rem; font-weight: bold; border-bottom: 1px solid var(--border); }
-  #themePop .tbody { padding: .5rem .6rem .6rem; display: flex; flex-direction: column; gap: .2rem; }
-  #themePop .tlabel, #themePop .tnote { color: var(--muted); font-size: 12px; padding: 0 .3rem; }
-  #themePop label { display: flex; align-items: center; gap: .45rem; padding: .3rem .35rem; border-radius: 6px; cursor: pointer; }
-  #themePop label:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
-  #themePop input { flex: none; margin: 0; padding: 0; accent-color: var(--accent); }
 
   /* ---- MSN Messenger theme (html.msn): an original CSS-only recreation of the mid-2000s Messenger look ---- */
   :root.msn { --bg: #eef4fc; --fg: #000000; --muted: #6e6e6e; --border: #a5bad7; --input: #ffffff; --btn: #e7f0fb; --stagebg: #000000;
@@ -401,7 +388,6 @@
     background: radial-gradient(90% 55% at 12% 0%, rgba(255, 255, 255, .95), rgba(255, 255, 255, 0) 60%), radial-gradient(70% 40% at 100% 100%, rgba(170, 205, 245, .6), rgba(255, 255, 255, 0) 70%), linear-gradient(#bdd4f2 0%, #d9e7f9 30%, #eef4fc 100%); }
   html.msn h1 { margin: -1rem -1rem .5rem; padding: 7px 12px; font-size: 13px; color: #fff; background: var(--msn-title); border-bottom: 1px solid #163f8a; box-shadow: inset 0 1px rgba(255, 255, 255, .45); text-shadow: 0 1px 1px rgba(0, 0, 0, .4); }
   html.msn h1::before { content: "👥 "; }
-  html.msn #theme { display: none; } /* light/dark only applies to the default theme */
   /* glossy Aero-style buttons, XP-style inputs */
   html.msn button { color: #15315b; border: 1px solid #8aa5cc; border-radius: 3px; padding: 3px 10px; background: linear-gradient(#ffffff 0%, #eef4fc 48%, #dbe7f7 52%, #e7f0fb 100%); box-shadow: inset 0 1px rgba(255, 255, 255, .9); }
   html.msn button:hover:not(:disabled) { border-color: #3c7fb1; background: linear-gradient(#f4fbff 0%, #e2f3fd 48%, #bde4fb 52%, #a7d9f5 100%); }
@@ -454,8 +440,6 @@
   html.msn #marketBox h4 { font-size: 12px; color: #1e395b; padding-bottom: 3px; border-bottom: 1px solid #c5d5ec; }
   html.msn .mcard { background: #fff; border: 1px solid #c5d5ec; border-radius: 4px; }
   html.msn .mcard:hover { background: #f3f8ff; border-color: #7da2ce; }
-  html.msn #themePop { background: #f4f8fd; border: 1px solid #2f63b8; border-radius: 7px 7px 3px 3px; font-size: 12px; }
-  html.msn #themePop .thead { color: #fff; background: var(--msn-title); text-shadow: 0 1px 1px rgba(0, 0, 0, .4); border-bottom-color: #163f8a; }
   /* kanban: like the contact list (group headers, presence dots: red to do, orange in progress, green done) */
   html.msn #kboard { background: #fff; border: 1px solid #7f9db9; border-radius: 4px; box-shadow: 0 -4px 18px rgba(20, 60, 130, .3); }
   html.msn .kcol h3 { font-size: 12px; color: #1e395b; padding: 3px 6px; background: linear-gradient(#f8fbff, #e2ecf9); border-bottom: 1px solid #c5d5ec; }
@@ -499,8 +483,6 @@
   html.msn.msn-dark .mcard { background: #1a2539; border-color: #2d4063; }
   html.msn.msn-dark .mcard:hover { background: #22324d; border-color: #4a6fa3; }
   html.msn.msn-dark #marketClose, html.msn.msn-dark #econClose, html.msn.msn-dark #cinemaClose { border-color: #e9b2a4; background: linear-gradient(#c97a64, #b2442a 50%, #96321a); }
-  html.msn.msn-dark #themePop { background: #151f32; border-color: #2f5ea8; }
-  html.msn.msn-dark #themePop .thead { border-bottom-color: #0a1a38; }
   html.msn.msn-dark #kboard { background: #111a2b; border-color: #34496b; box-shadow: 0 -4px 18px rgba(0, 0, 0, .55); }
   html.msn.msn-dark .kcol h3 { color: #cfe0f8; background: linear-gradient(#22314d, #1a2740); border-bottom-color: #2d4063; }
   html.msn.msn-dark .kcard { background: #172236; border-color: #263754; }
@@ -704,18 +686,19 @@
 <script id="chat-history" type="application/json">[]</script>
 <script id="ex-log" type="application/json">[]</script>
 <script>
-  // Dark mode is the default; the choice is remembered per browser.
+  // MSN is the only theme; light or dark is remembered per browser in "uiTheme" (the script in <head> sets the classes before first paint).
   const themeBtn = document.getElementById("theme");
-  const applyTheme = (light) => {
-    document.documentElement.classList.toggle("light", light);
-    themeBtn.textContent = light ? "Dark mode" : "Light mode";
+  const applyTheme = (dark) => {
+    document.documentElement.classList.toggle("msn-dark", dark);
+    themeBtn.textContent = dark ? "Light mode" : "Dark mode";
   };
-  applyTheme(localStorage.getItem("theme") === "light");
+  applyTheme(document.documentElement.classList.contains("msn-dark"));
   themeBtn.onclick = () => {
-    const light = !document.documentElement.classList.contains("light");
-    localStorage.setItem("theme", light ? "light" : "dark");
-    applyTheme(light);
+    const dark = !document.documentElement.classList.contains("msn-dark");
+    try { localStorage.setItem("uiTheme", dark ? "msn-dark" : "msn"); } catch {}
+    applyTheme(dark);
   };
+  addEventListener("storage", (e) => { if (e.key === "uiTheme" && e.newValue) applyTheme(e.newValue === "msn-dark"); }); // other tabs
   const $ = (id) => document.getElementById(id);
   const log = $("log"), statusEl = $("status"), videos = $("videos"), notice = $("notice");
   const joinBtn = $("join"), micBtn = $("mic"), camBtn = $("cam");
@@ -3969,7 +3952,7 @@
       e.use.hidden = live || !(jamPol.sel === e.label || e.label === "Original" || e.label === "Earlier");
       if (!e.playing) e.ph.hidden = true;
     }
-    const added = document.documentElement.classList.contains("light") ? "Black" : "White";
+    const added = document.documentElement.classList.contains("msn-dark") ? "White" : "Black";
     $("jamPolHint").textContent = (jamAud ? `Hearing ${jamPol.sel}: only you. The shared jam is unchanged. ` : jamTimer ? "Hearing the shared jam. " : "Tap a row to hear it, just for you. ")
       + (jamPol.known.has(now) ? "" : "The shared jam changed since you pressed Polish: using a version replaces those changes. ")
       + `${added} notes are new; they take your colour when you use them.`;
@@ -4074,36 +4057,12 @@
   }
   // ---- end Arcade JS ----
 </script>
-<!-- ===== MSN theme + theme picker (kanban #57): JS. Choice per browser in localStorage "uiTheme" ("default" | "msn"). ===== -->
+<!-- ===== MSN theme (kanban #57): chat line tagging. ===== -->
 <script>
 (() => {
-  const KEY = "uiTheme", root = document.documentElement, logEl = document.getElementById("log");
-  const THEMES = [["default", "Default"], ["msn", "MSN Messenger"], ["msn-dark", "MSN Messenger (Dark)"]];
-  const applyUi = (t) => { root.classList.toggle("msn", t === "msn" || t === "msn-dark"); root.classList.toggle("msn-dark", t === "msn-dark"); };
-  const setUiTheme = (t) => { applyUi(t); try { localStorage.setItem(KEY, t); } catch {} };
-  addEventListener("storage", (e) => { if (e.key === KEY) applyUi(e.newValue); }); // other tabs
-  const gear = Object.assign(document.createElement("button"), { type: "button", id: "themeGear", title: "Settings: theme", textContent: "⚙️" });
-  document.getElementById("meCoins").after(gear);
-  const pop = Object.assign(document.createElement("div"), { id: "themePop", hidden: true });
-  pop.setAttribute("role", "dialog"); pop.setAttribute("aria-label", "Settings");
-  pop.innerHTML = `<div class="thead">⚙️ Settings</div><div class="tbody"><div class="tlabel">Theme</div>` +
-    THEMES.map(([id, label]) => `<label><input type="radio" name="uiTheme" value="${id}"> ${label}</label>`).join("") +
-    `<div class="tnote">Saved in this browser only.</div></div>`;
-  document.body.append(pop);
-  pop.addEventListener("change", (e) => setUiTheme(e.target.value));
-  gear.onclick = (e) => {
-    e.stopPropagation();
-    pop.hidden = !pop.hidden;
-    if (pop.hidden) return;
-    pop.querySelector(`input[value="${root.classList.contains("msn-dark") ? "msn-dark" : root.classList.contains("msn") ? "msn" : "default"}"]`).checked = true;
-    const r = document.getElementById("me").getBoundingClientRect();
-    pop.style.top = r.bottom + 6 + "px";
-    pop.style.right = document.documentElement.clientWidth - r.right + "px";
-  };
-  document.addEventListener("click", (e) => { if (!pop.hidden && !pop.contains(e.target)) pop.hidden = true; });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") pop.hidden = true; });
+  const logEl = document.getElementById("log");
   // Chat lines for the MSN look: CSS turns data-name into "<name> says:", and folds the header
-  // when the same person writes again right after (class "cont"). Harmless in the default theme.
+  // when the same person writes again right after (class "cont").
   const tag = (d) => {
     const f = d.nodeType === 1 && d.querySelector(":scope > .from");
     if (!f) return;
