@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.77">
+<meta name="app-version" content="2026-10-30.78">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tımarhane</title>
 <style>
@@ -396,6 +396,7 @@
   #bbToast[hidden] { display: none; }
   #bbToast button { padding: .25rem .6rem; }
   /* ---- end Wobble Brawl CSS ---- */
+  #fxSel.fxon { outline: 2px solid #f5a623; background: #f5a62333; }
 </style>
 <!-- ===== MSN theme (kanban #57, #105): CSS. The only theme, light and dark. ===== -->
 <script>document.documentElement.classList.add("msn"); try { let t = localStorage.getItem("uiTheme"); if (t !== "msn" && t !== "msn-dark") { t = localStorage.getItem("theme") === "light" ? "msn" : "msn-dark"; localStorage.setItem("uiTheme", t); } if (t === "msn-dark") document.documentElement.classList.add("msn-dark"); } catch { document.documentElement.classList.add("msn-dark"); } /* before first paint: no flash. MSN is the only theme (kanban #105): uiTheme is "msn" (light) or "msn-dark"; anything older takes its light/dark from the old "theme" key, default dark */ /* update-check v2 */</script>
@@ -533,6 +534,7 @@
   <button id="flipBtn" hidden title="Switch between front and rear camera">🔄 Flip camera</button>
   <button id="shareBtn" hidden>🖥️ Share screen</button>
   <button id="listenBtn" hidden type="button" title="Off unless you turn it on. Listens to your own mic for feature requests and posts those sentences to the chat.">🎙️ Listen</button>
+  <select id="fxSel" hidden title="Voice effect for what others hear from you. Resets to Normal on every page load."><option>Normal</option><option>Karaoke</option><option>Robot</option><option>Chipmunk</option><option>Deep</option></select>
   <button id="devBtn" hidden type="button" title="Choose microphone, camera and speaker">🎛️ Devices</button>
   <span id="devPick" hidden><label title="Microphone">🎤 <select id="dev-audioinput"></select></label><label title="Camera">📷 <select id="dev-videoinput"></select></label><label title="Speaker">🔊 <select id="dev-audiooutput"></select></label></span>
   <button id="theme" type="button">Light mode</button>
@@ -737,6 +739,7 @@
   // STUN lets each browser learn its public address so peers can connect directly.
   const rtcConfig = { iceServers: [{ urls: "stun:stun.l.google.com:19302" }] };
 
+  let fxName = "Normal", fxTrack = null, fxCtx = null, fxNodes = [];
   let ws, localStream = null, inCall = false, signalQueue = Promise.resolve();
   const peers = new Map(); // peer id -> { pc, tile, pending ICE candidates }
 
@@ -825,7 +828,7 @@
     peer.netq = Object.assign(document.createElement("span"), { className: "netq", hidden: true });
     peer.netq.innerHTML = "<i></i><i></i><i></i><i></i>";
     tile.append(peer.netq);
-    for (const track of localStream.getTracks()) pc.addTrack(track, localStream);
+    for (const track of localStream.getTracks()) { const sn = pc.addTrack(track, localStream); if (fxTrack && track.kind === "audio") sn.replaceTrack(fxTrack).catch(() => {}); } // late joiner gets the voice effect (#109)
     if (!localStream.getVideoTracks().length) { // camera off (kanban #87): keep an empty camera slot so turning it on needs no renegotiation
       const c = document.createElement("canvas"); c.getContext("2d");
       const t = c.captureStream(0).getVideoTracks()[0];
@@ -977,7 +980,7 @@
     camBtn.hidden = !hasCam;
     shareBtn.hidden = false;
     showFlip();
-    devBtn.hidden = false;
+    devBtn.hidden = false; fxSel.hidden = false;
     listenBtn.hidden = false;
     fillDevs();
     applyAv();
@@ -1000,6 +1003,7 @@
     videos.replaceChildren();
     if (notifyServer) send({ type: "leave-call" });
     joinBtn.textContent = "Join call";
+    fxName = fxSel.value = "Normal"; fxApply(); fxSel.hidden = true; // effect resets to Normal when you leave (#109)
     micBtn.hidden = camBtn.hidden = shareBtn.hidden = flipBtn.hidden = devBtn.hidden = devPick.hidden = true;
     micBtn.textContent = "Mute";
     camBtn.textContent = "Camera off";
@@ -1022,12 +1026,72 @@
       v.stop();
       showFlip();
     } else if (!v && wantCam && hasCam && !camBusy) camHwOn();
+    fxSync();
     micBtn.textContent = localStream.getAudioTracks()[0]?.enabled ? "Mute" : "Unmute";
     camBtn.textContent = camOn() ? "Camera off" : "Camera on";
     camChanged();
     paintMe();
     listenSync();
   }
+  // ---- voice effects (kanban #109): per person, resets to Normal on page load and on leaving the call.
+  // Normal sends the raw mic track untouched. An effect runs the raw mic through Web Audio into a MediaStreamDestination
+  // (never to the speakers, so no feedback) and replaceTracks that onto the audio senders (no renegotiation).
+  // localStream keeps the raw mic, so the meter, Mute, /mute and the device picker keep working; fxSync copies Mute onto the effect track. ----
+  const fxSel = $("fxSel");
+  const fxSenders = (p) => p.pc.getSenders().filter((x) => x !== p.screenTx?.sender && x.track?.kind === "audio");
+  function fxSync() {
+    const raw = localStream?.getAudioTracks()[0];
+    if (fxTrack && raw) fxTrack.enabled = raw.enabled; // a muted person is silent through the effect too
+  }
+  function fxPitch(c, src, out, up) { // two delay lines swept by sawtooth ramps half a period apart, cross-faded
+    const P = 0.1, W = up ? 0.05 : 0.04, n = Math.round(P * c.sampleRate);
+    for (const off of [0, 0.5]) {
+      const d = c.createDelay(0.2), g = c.createGain(), db = c.createBuffer(1, n, c.sampleRate), gb = c.createBuffer(1, n, c.sampleRate);
+      const dd = db.getChannelData(0), gd = gb.getChannelData(0);
+      for (let i = 0; i < n; i++) { const t = (i / n + off) % 1; dd[i] = W * (up ? 1 - t : t); gd[i] = Math.sin(Math.PI * t); }
+      d.delayTime.value = 0; g.gain.value = 0;
+      for (const [b, prm] of [[db, d.delayTime], [gb, g.gain]]) { const s = c.createBufferSource(); s.buffer = b; s.loop = true; s.connect(prm); s.start(); fxNodes.push(s); }
+      src.connect(d); d.connect(g); g.connect(out); fxNodes.push(d, g);
+    }
+  }
+  function fxBuild(c, src, out) {
+    if (fxName === "Karaoke") {
+      const dry = c.createGain(), dl = c.createDelay(1), fb = c.createGain(), wet = c.createGain(), cv = c.createConvolver(), rg = c.createGain();
+      dry.gain.value = 0.8; dl.delayTime.value = 0.28; fb.gain.value = 0.35; wet.gain.value = 0.5; rg.gain.value = 0.6;
+      const len = Math.round(c.sampleRate * 1.8), ir = c.createBuffer(2, len, c.sampleRate);
+      for (let ch = 0; ch < 2; ch++) { const a = ir.getChannelData(ch); for (let i = 0; i < len; i++) a[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
+      cv.buffer = ir;
+      src.connect(dry); dry.connect(out);
+      src.connect(dl); dl.connect(fb); fb.connect(dl); dl.connect(wet); wet.connect(out);
+      src.connect(cv); cv.connect(rg); rg.connect(out);
+      fxNodes.push(dry, dl, fb, wet, cv, rg);
+    } else if (fxName === "Robot") {
+      const g = c.createGain(), o = c.createOscillator();
+      g.gain.value = 0; o.frequency.value = 50; o.connect(g.gain); o.start();
+      src.connect(g); g.connect(out); fxNodes.push(g, o);
+    } else fxPitch(c, src, out, fxName === "Chipmunk");
+  }
+  function fxApply() {
+    const raw = localStream?.getAudioTracks()[0];
+    for (const n of fxNodes) { try { n.stop?.(); } catch {} try { n.disconnect(); } catch {} }
+    fxNodes = [];
+    fxTrack?.stop(); fxTrack = null;
+    if (raw && inCall && fxName !== "Normal") {
+      fxCtx ??= new AudioContext(); // created only when someone first picks an effect
+      fxCtx.resume().catch(() => {});
+      const dest = fxCtx.createMediaStreamDestination(), src = fxCtx.createMediaStreamSource(new MediaStream([raw])), mix = fxCtx.createGain();
+      mix.connect(dest); fxNodes.push(src, mix, dest);
+      fxBuild(fxCtx, src, mix);
+      fxTrack = dest.stream.getAudioTracks()[0];
+      fxSync();
+    }
+    const t = fxTrack || raw;
+    if (t) for (const p of peers.values()) for (const x of fxSenders(p)) if (x.track !== t) x.replaceTrack(t).catch(() => {});
+    fxSel.classList.toggle("fxon", fxName !== "Normal");
+    paintMe();
+  }
+  fxSel.onchange = () => { fxName = fxSel.value; fxApply(); applyAv(); };
+
   // ---- passive listening (kanban #95): opt-in per person, off after every reload (never saved), only while in the call.
   // Browser speech recognition (tr-TR) on this person's own mic. Final sentences go through a keyword filter here in the page:
   // a match is posted as the person's own visible chat line ("🎙️ text⁣voice"), everything else is dropped on the spot.
@@ -1289,6 +1353,7 @@
       m.src = audio().createMediaStreamSource(new MediaStream([track]));
       m.src.connect(m.analyser);
     }
+    if (!isCam) fxApply(); // rebuild the voice effect from the new mic (#109)
     lastCam = null; applyAv();
   }
   let devQueue = Promise.resolve(); // one switch at a time, so quick picks end on the last choice
@@ -2709,7 +2774,7 @@
     try { // paintCoins calls this before the later consts (NAME_COLORS, cards) exist: skip until they do
       $("meName").textContent = name; $("meCoins").textContent = `🪙 ${coins}`;
       const a = localStream?.getAudioTracks()[0], v = localStream?.getVideoTracks()[0];
-      $("meAv").textContent = localStream ? `${a?.enabled ? "🎤" : "🔇"} ${v?.enabled ? "📷" : "🚫📷"}` : "";
+      $("meAv").textContent = localStream ? `${a?.enabled ? "🎤" : "🔇"} ${v?.enabled ? "📷" : "🚫📷"}${fxName !== "Normal" ? " 🎭" + fxName : ""}` : "";
       $("meName").style.color = nameColor(name);
       $("meDone").textContent = `✅ ${cards.filter((c) => c.by === name && c.status === "done").length}`;
     } catch {}
