@@ -550,5 +550,11 @@
   "title": "Jukebox: 5 coins + YouTube URL plays the song without video; anyone can stop it by tipping 2x; animated jukebox in the corner",
   "by": "Amat",
   "status": "doing"
+ },
+ {
+  "id": 93,
+  "title": "Gifts that are sent should go inventories of recipients so people can sell to make coins.",
+  "by": "Amat",
+  "status": "todo"
  }
 ]
