@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.86">
+<meta name="app-version" content="2026-10-30.87">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tımarhane</title>
 <style>
@@ -1663,6 +1663,18 @@
         case "debts":
           loanApply(m);
           break;
+        case "casino":
+          casinoRecv(m);
+          break;
+        case "bj":
+          bjApply(m.s);
+          break;
+        case "jp":
+          jpRecv(m);
+          break;
+        case "seize":
+          seizeRecv(m);
+          break;
         case "loan":
           loanPrompt(m);
           break;
@@ -1764,7 +1776,7 @@
   // Old localStorage balances are read once for the migration report and never written again. ----
   const ecoToken = localStorage.getItem("ecoToken") || [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, "0")).join("");
   localStorage.setItem("ecoToken", ecoToken);
-  let coins = 0, ecoReady = false, ecoLoaded = false, ecoWarned = false, ecoTimer = 0, ecoCards = [], wallet = { inv: {}, bank: 0, terms: [], pin: false };
+  let coins = 0, ecoReady = false, ecoGames = false, ecoLoaded = false, ecoWarned = false, ecoTimer = 0, ecoCards = [], wallet = { inv: {}, bank: 0, terms: [], pin: false };
   const eco = (o) => send({ type: "eco", ...o });
   function ecoWatch() { // no wallet from the server: it hasn't been updated yet. Nothing can be spent and nothing is lost.
     clearTimeout(ecoTimer);
@@ -1785,13 +1797,13 @@
     clearTimeout(ecoTimer);
     if (m.denied) { ecoReady = false; return add([document.createTextNode(m.denied)], "sys"); }
     if (ecoWarned) add([document.createTextNode("✅ Coins and items are back.")], "sys");
-    ecoReady = true; ecoWarned = false;
+    ecoReady = true; ecoWarned = false; ecoGames = m.games === 2;
     coins = m.coins; wallet = { inv: m.inv, bank: m.bank, terms: m.terms, pin: m.pin };
     paintCoins(); paintInv(); paintBank();
     if (m.needMigrate) ecoMigrate();
-    if (m.say) { add([document.createTextNode(m.say)], "sys"); if (!bankPanel.hidden) $("loanMsg").textContent = m.say; }
+    if (m.say) { add([document.createTextNode(m.say)], "sys"); if (!bankPanel.hidden) $("loanMsg").textContent = m.say; if (m.say.startsWith("⚖️")) $("ccNote").textContent = m.say; }
     if (m.loot) metinLootShow(m.loot);
-    if (!ecoLoaded) { ecoLoaded = true; payDoneCards(ecoCards); if (bjMine) bjRefund(); } // reloaded with an open bet: that round can't be followed any more
+    if (!ecoLoaded) { ecoLoaded = true; payDoneCards(ecoCards); }
   }
   const paintCoins = () => {
     const shown = ecoReady ? coins : "…";
@@ -1814,9 +1826,11 @@
     if (coins < n) { alert(`Not enough coins (${coins}).`); return false; }
     coins -= n; paintCoins(); return true;
   }
-  function betOn(g, n) { // a stake: charged by the server, later payouts must match it
-    if (!spend(n)) return false;
-    eco({ a: "bet", g, n }); return true;
+  function gamesOn(n = 0) { // games run on the server (kanban #123): an older server just can't start one, and nothing is charged
+    if (ecoReady && !ecoGames) { alert("Games are paused until the server is updated. Nothing is lost."); return false; }
+    if (!ecoReady) { alert("Coins aren't available right now: not connected, or the server needs an update."); return false; }
+    if (coins < n) { alert(`Not enough coins (${coins}).`); return false; }
+    return true;
   }
   paintCoins();
   // ---- earning: per chat message (rate limited), interest while open, per finished kanban card, /motherlode.
@@ -2036,14 +2050,13 @@
   $("marketPanel").addEventListener("click", (e) => { if (e.target === $("marketPanel")) closeMarket(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("marketPanel").hidden) closeMarket(); });
   paintCoins();
-  // ---- 🎮 games vs the house: bet is deducted first, payout added on a win. Wins >= 100 are announced in chat (grey, no effect). ----
-  const GAME_RE = /⁣game$/, SLOT = ["🍒", "🍋", "🔔", "⭐", "7️⃣", "💎"], GAME_ANNOUNCE = 100;
-  // Payouts (x bet, bet included). Each game returns ~95% on average (5% house edge), computed from the real odds:
+  // ---- 🎮 games vs the house: the server takes the bet, rolls and pays; the page shows the answer. Wins >= 100 are announced in chat by the server (grey, no effect). ----
+  const GAME_RE = /⁣game$/, SLOT = ["🍒", "🍋", "🔔", "⭐", "7️⃣", "💎"];
+  // Payouts (x bet, bet included), for the labels; server.js has the same numbers and decides. Each game returns ~95% on average (5% house edge):
   // slot 3 reels of 6: pair 90/216 x1 + 5 triples 1/216 x15 + 💎💎💎 1/216 x40 = 205/216 = 94.9%;
   // heads/tails 1/2 x1.9 = 95%; dice low/high 1/2 x1.9 = 95%; exact number 1/6 x5.7 = 95%.
   const PAY = { slotPair: 1, slotTriple: 15, slotDiamond: 40, coin: 1.9, diceSide: 1.9, diceExact: 5.7 };
-  let gameBet = 10, slotSpinning = false;
-  const rnd = (n) => Math.floor(Math.random() * n);
+  let gameBet = 10, slotSpinning = false, slotIv = 0, slotWait = 0;
   function gameCard(emoji, label, rule, opts) { // opts: [[buttonText, choice]]; returns {card, res}
     const c = document.createElement("div"), pic = document.createElement("div"), nm = document.createElement("div"), pr = document.createElement("div"), box = document.createElement("div"), res = document.createElement("div");
     c.className = "mcard"; pic.className = "pic"; pic.textContent = emoji; nm.textContent = label; pr.className = "price"; pr.textContent = rule;
@@ -2052,44 +2065,42 @@
     c.append(pic, nm, pr, box, res);
     return { card: c, pic, res, box };
   }
-  function gameWin(res, bet, mult, text, announce) {
-    const win = Math.round(bet * mult);
+  function gameWin(res, bet, win, text) {
     if (!win) { res.textContent = `${text} · ❌ -${bet} 🪙`; add([document.createTextNode(`❌ -${bet} 🪙 game (${text})`)], "sys"); return; }
     res.textContent = win === bet ? `${text} · ↩️ bet back (±0)` : `${text} · ✅ +${win} 🪙 (net +${win - bet})`;
-    earn(win, "game", res === gSlot.res ? "slot" : res === gCoin.res ? "coin" : "dice");
-    if (win >= GAME_ANNOUNCE) send({ type: "chat", text: `${announce}, +${win} 🪙⁣game` });
+    add([document.createTextNode(`+${win} 🪙 game`)], "sys");
+  }
+  function slotStop() { clearInterval(slotIv); clearTimeout(slotWait); slotSpinning = false; }
+  function casinoRecv(m) {
+    const c = { slot: gSlot, coin: gCoin, dice: gDice }[m.g];
+    if (!c) return;
+    if (m.g === "slot") { slotStop(); c.pic.textContent = m.no ? "❔❔❔" : m.show; }
+    if (m.no) { c.res.textContent = "Bet refused."; return; }
+    if (m.g === "dice") c.pic.textContent = "⚀⚁⚂⚃⚄⚅"[m.roll - 1];
+    gameWin(c.res, m.bet, m.win, m.show);
   }
   const gSlot = gameCard("🎰", "Slot", `3 of a kind ${PAY.slotTriple}x · 💎💎💎 ${PAY.slotDiamond}x · 2 of a kind: bet back`, [["Spin", "spin"]]);
   gSlot.pic.textContent = "❔❔❔";
   gSlot.box.onclick = (e) => {
     if (!e.target.dataset.choice || slotSpinning) return;
     const bet = gameBet;
-    if (!betOn("slot", bet)) return;
-    const reels = [rnd(6), rnd(6), rnd(6)].map((i) => SLOT[i]);
+    if (!gamesOn(bet)) return;
     slotSpinning = true; gSlot.res.textContent = "…";
-    const iv = setInterval(() => { gSlot.pic.textContent = [0, 1, 2].map(() => SLOT[Math.floor(Math.random() * 6)]).join(""); }, 80);
-    setTimeout(() => {
-      clearInterval(iv); slotSpinning = false;
-      const r = reels.join(""), top = Math.max(...reels.map((x) => reels.filter((y) => y === x).length));
-      gSlot.pic.textContent = r;
-      gameWin(gSlot.res, bet, top === 3 ? (reels[0] === "💎" ? PAY.slotDiamond : PAY.slotTriple) : top === 2 ? PAY.slotPair : 0, r, `🎰 ${name} hit ${r} on the slots`);
-    }, 1000);
+    slotIv = setInterval(() => { gSlot.pic.textContent = [0, 1, 2].map(() => SLOT[Math.floor(Math.random() * 6)]).join(""); }, 80);
+    slotWait = setTimeout(() => { // the bet goes out as the reels slow down, so the balance doesn't give the result away
+      eco({ a: "play", g: "slot", n: bet, ch: "spin" });
+      slotWait = setTimeout(() => { slotStop(); gSlot.pic.textContent = "❔❔❔"; gSlot.res.textContent = "No answer from the server."; }, 5000);
+    }, 800);
   };
   const gCoin = gameCard("🪙", "Heads or Tails", `call it, ${PAY.coin}x`, [["Heads", "heads"], ["Tails", "tails"]]);
   gCoin.box.onclick = (e) => {
     const ch = e.target.dataset.choice, bet = gameBet;
-    if (!ch || !betOn("coin", bet)) return;
-    const r = Math.random() < 0.5 ? "tails" : "heads";
-    gameWin(gCoin.res, bet, r === ch ? PAY.coin : 0, r === "tails" ? "Tails" : "Heads", `🪙 ${name} called ${r} on a coin flip`);
+    if (ch && gamesOn(bet)) eco({ a: "play", g: "coin", n: bet, ch });
   };
   const gDice = gameCard("🎲", "Dice", `exact number ${PAY.diceExact}x · low/high ${PAY.diceSide}x`, [..."123456"].map((n) => [n, n]).concat([["Low 1-3", "low"], ["High 4-6", "high"]]));
   gDice.box.onclick = (e) => {
     const ch = e.target.dataset.choice, bet = gameBet;
-    if (!ch || !betOn("dice", bet)) return;
-    const n = rnd(6) + 1;
-    const mult = ch === String(n) ? PAY.diceExact : (ch === "low" && n <= 3) || (ch === "high" && n >= 4) ? PAY.diceSide : 0;
-    gDice.pic.textContent = "⚀⚁⚂⚃⚄⚅"[n - 1];
-    gameWin(gDice.res, bet, mult, `Rolled ${n}`, `🎲 ${name} rolled a ${n}`);
+    if (ch && gamesOn(bet)) eco({ a: "play", g: "dice", n: bet, ch });
   };
   $("gameList").append(gSlot.card, gCoin.card, gDice.card);
   document.querySelectorAll(".gbet").forEach((b) => b.onclick = () => {
@@ -3389,24 +3400,11 @@
   }, 2000);
   // ===== end Metin stone (kanban #59) =====
   // ---- Blackjack (kanban #60): JS ----
-  // One shared table over the call data channels ({t:"bj"} JSON on the "img" channel). The host (first to
-  // open it, or whoever clicks "Open a table") owns the 6-deck shoe and the dealer and broadcasts the whole
-  // table after every change; others only send intents (join/bet/hit/stand/leave). Coins stay per browser:
-  // the bet is spent when placed and the payout earned when the host announces results. If the table goes
-  // away mid-round (host left, page reloaded), the open bet is refunded.
-  const BJ_BETS = [10, 50, 100], BJ_BET_MS = 15000, BJ_TURN_MS = 20000, BJ_DONE_MS = 6000, BJ_MAX = 7, BJ_HIDDEN = "🂠";
-  let bjS = null, bjHost = null, bjEnd = 0, bjTimer = null, bjProbe = null, bjShoe = [], bjDealer = [], bjWant = false, bjJoinAsked = "", bjNote = "";
-  let bjMine = JSON.parse(localStorage.getItem("bjMine") || "null"); // my open bet {tid, round, amt}
-  const bjSaveMine = (m) => { bjMine = m; m ? localStorage.setItem("bjMine", JSON.stringify(m)) : localStorage.removeItem("bjMine"); };
-  function bjRefund() { if (bjMine) { const a = bjMine.amt; bjSaveMine(null); earn(a, "blackjack refund", "refund", { g: "bj" }); } }
-  // cards and hand values (the shoe and the dealer's hole card live only on the host)
-  function bjNewShoe() {
-    const s = [];
-    for (let d = 0; d < 6; d++) for (const su of "♠♥♦♣") for (const r of ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"]) s.push(r + su);
-    for (let i = s.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [s[i], s[j]] = [s[j], s[i]]; }
-    return s;
-  }
-  const bjDraw = () => { if (bjShoe.length < 52) bjShoe = bjNewShoe(); return bjShoe.pop(); };
+  // One table for everyone, run by the server (kanban #123): it holds the shoe, the dealer and the stakes and sends the table after every
+  // change. The page sends intents (join/bet/hit/stand/leave) and draws what comes back; the hole card and deck order never leave the server.
+  const BJ_BETS = [10, 50, 100], BJ_MAX = 7, BJ_HIDDEN = "🂠";
+  let bjS = null, bjEnd = 0, bjSeen = new Map(), bjSeenKey = "", bjTurnKey = "";
+  localStorage.removeItem("bjMine"); // an open bet from before the server took over
   function bjVal(h) {
     let t = 0, a = 0;
     for (const c of h) { if (c === BJ_HIDDEN) continue; const r = c.slice(0, -1); t += r === "A" ? 11 : ["J", "Q", "K", "10"].includes(r) ? 10 : Number(r); if (r === "A") a++; }
@@ -3414,174 +3412,12 @@
     return t;
   }
   const bjIsBJ = (h) => h.length === 2 && bjVal(h) === 21;
-  const bjOlder = (a, b) => a.created < b.created || (a.created === b.created && a.host < b.host);
-  const bjOpenPeers = () => [...peers.values()].filter((p) => p.dc?.readyState === "open");
-  function bjSendAll(o) { const s = JSON.stringify(o); for (const p of bjOpenPeers()) try { p.dc.send(s); } catch {} }
-  function bjAct(o) { // an intent from me: handled locally when I'm the host, else sent to the host
-    if (bjHost) return bjIntent(name, o);
-    const h = bjS && bjOpenPeers().find((p) => p.name === bjS.host);
-    if (h) try { h.dc.send(JSON.stringify({ t: "bj", ...o })); } catch {}
-  }
-  // ---- host side ----
-  function bjView() {
-    const { end, ...H } = bjHost;
-    return { ...H, players: H.players.map((p) => ({ ...p, hand: [...p.hand] })), left: end ? Math.max(0, end - Date.now()) : 0,
-      dealer: H.phase === "bet" ? [] : H.phase === "play" ? [bjDealer[0], BJ_HIDDEN] : [...bjDealer] };
-  }
-  function bjBroadcast() { const v = bjView(); bjSendAll({ t: "bj", a: "state", s: v }); bjApply(v); }
-  function bjArm(ms, fn) {
-    const H = bjHost;
-    clearTimeout(bjTimer); H.end = ms ? Date.now() + ms : 0;
-    if (ms) bjTimer = setTimeout(() => { if (bjHost === H) fn(); }, ms);
-  }
-  function bjCreate() {
-    clearTimeout(bjTimer); clearTimeout(bjProbe);
-    bjRefund();
-    const now = Date.now();
-    bjHost = { tid: `${now}:${name}`, created: now, host: name, round: 1, phase: "bet", players: [], turn: -1, msg: "Bets open", end: 0 };
-    bjShoe = bjNewShoe(); bjDealer = []; bjNote = "";
-    if (bjWant) bjSeat(name);
-    bjBroadcast();
-  }
-  function bjSeat(n) {
-    const H = bjHost;
-    if (!H.players.some((p) => p.n === n) && H.players.length < BJ_MAX) H.players.push({ n, bet: 0, hand: [], st: "", res: "", pay: 0 });
-  }
-  function bjIntent(from, m) {
-    const H = bjHost, p = H.players.find((x) => x.n === from);
-    if (m.a === "join") bjSeat(from);
-    else if (m.a === "leave") { if (p && (!p.bet || H.phase === "done")) H.players.splice(H.players.indexOf(p), 1); }
-    else if (m.a === "bet") {
-      if (H.phase !== "bet" || !p || p.bet || !BJ_BETS.includes(m.amt)) return bjBroadcast(); // a refused bet comes back as a refund
-      p.bet = m.amt; H.msg = `${from} bet ${m.amt} 🪙`;
-      if (H.players.every((x) => x.bet)) return bjDeal();
-      if (!H.end) bjArm(BJ_BET_MS, bjDeal);
-    } else if (m.a === "hit" || m.a === "stand") {
-      if (H.phase !== "play" || !p || H.players[H.turn] !== p) return;
-      if (m.a === "stand") { p.st = "stand"; return bjNext(); }
-      p.hand.push(bjDraw());
-      const v = bjVal(p.hand);
-      if (v >= 21) { p.st = v > 21 ? "bust" : "stand"; return bjNext(); }
-      bjArm(BJ_TURN_MS, bjIdle);
-    } else return;
-    bjBroadcast();
-  }
-  function bjDeal() {
-    const H = bjHost;
-    if (!H.players.some((p) => p.bet)) { bjArm(0); H.msg = "Waiting for bets"; return bjBroadcast(); }
-    bjDealer = [bjDraw(), bjDraw()];
-    for (const p of H.players) { p.hand = p.bet ? [bjDraw(), bjDraw()] : []; p.st = p.bet ? (bjIsBJ(p.hand) ? "bj" : "play") : ""; }
-    if (bjIsBJ(bjDealer)) return bjSettle();
-    H.phase = "play"; H.turn = -1; bjNext();
-  }
-  function bjIdle() { const p = bjHost.players[bjHost.turn]; if (p) p.st = "stand"; bjNext(); } // idle for 20 s: skipped (stands)
-  function bjNext() {
-    const H = bjHost;
-    H.turn = H.players.findIndex((p, i) => i > H.turn && p.st === "play");
-    if (H.turn < 0) return bjDealerPlay();
-    H.msg = `Turn: ${H.players[H.turn].n}`;
-    bjArm(BJ_TURN_MS, bjIdle); bjBroadcast();
-  }
-  function bjDealerPlay() {
-    const H = bjHost, need = H.players.some((p) => p.st === "stand");
-    H.phase = "dealer"; H.turn = -1; H.msg = "Dealer's turn"; bjArm(0);
-    const step = () => {
-      bjBroadcast();
-      if (need && bjVal(bjDealer) < 17) bjTimer = setTimeout(() => { if (bjHost !== H) return; bjDealer.push(bjDraw()); step(); }, 700);
-      else bjTimer = setTimeout(() => { if (bjHost === H) bjSettle(); }, 700);
-    };
-    step();
-  }
-  function bjSettle() {
-    const H = bjHost, d = bjVal(bjDealer), dbj = bjIsBJ(bjDealer);
-    H.phase = "done"; H.turn = -1;
-    for (const p of H.players) {
-      if (!p.bet) continue;
-      const v = bjVal(p.hand);
-      p.res = p.st === "bust" ? "lose" : p.st === "bj" ? (dbj ? "push" : "bj") : dbj ? "lose" : d > 21 || v > d ? "win" : v === d ? "push" : "lose";
-      p.pay = { bj: p.bet * 2.5, win: p.bet * 2, push: p.bet, lose: 0 }[p.res];
-    }
-    H.msg = dbj ? "Dealer has blackjack" : d > 21 ? `Dealer busts (${d})` : `Dealer ${d}`;
-    bjArm(BJ_DONE_MS, bjNewRound); bjBroadcast();
-  }
-  function bjNewRound() {
-    const H = bjHost;
-    H.round++; H.phase = "bet"; H.turn = -1; H.msg = "Bets open"; bjDealer = [];
-    for (const p of H.players) Object.assign(p, { bet: 0, hand: [], st: "", res: "", pay: 0 });
-    bjArm(0); bjBroadcast();
-  }
-  // ---- every client (the host too): follow the table and settle my own coins ----
-  // The shoe size isn't in the table state (and the protocol stays as it is), so every page counts the cards
-  // as they appear, using the host's own reshuffle rule. Someone arriving after hand 1 can't know the number.
-  let bjDeck = { tid: "", round: 0, n: 0, rem: 312, known: false }, bjSeen = new Map(), bjSeenKey = "", bjTurnKey = "";
-  function bjDeckTrack(v) {
-    let D = bjDeck;
-    if (D.tid !== v.tid) D = bjDeck = { tid: v.tid, round: v.round, n: 0, rem: 312, known: v.round === 1 };
-    else if (D.round !== v.round) { if (v.round !== D.round + 1) D.known = false; D.round = v.round; D.n = 0; }
-    const n = v.players.reduce((a, p) => a + p.hand.length, v.dealer.length);
-    for (; D.n < n; D.n++) { if (D.rem < 52) D.rem = 312; D.rem--; }
-  }
+  const bjAct = (o) => eco({ a: "bj", ...o });
   function bjApply(v) {
-    if (bjMine && bjMine.tid !== v.tid) bjRefund();
-    bjS = v; bjEnd = v.left ? Date.now() + v.left : 0;
-    const me = v.players.find((p) => p.n === name);
-    if (bjMine && v.round > bjMine.round) bjRefund();
-    else if (bjMine && v.round === bjMine.round && v.phase !== "bet") {
-      if (!me || me.bet !== bjMine.amt) bjRefund();
-      else if (v.phase === "done") {
-        bjSaveMine(null);
-        if (me.pay) earn(me.pay, "blackjack", "bj");
-        const net = me.pay - me.bet;
-        if (net >= GAME_ANNOUNCE) send({ type: "chat", text: `🃏 ${name} ${me.res === "bj" ? "hit blackjack" : "won"} at the blackjack table, +${net} 🪙⁣game` });
-      }
-    }
-    if (bjWant && !me && !bjHost && v.players.length < BJ_MAX && bjJoinAsked !== v.tid + v.round) { bjJoinAsked = v.tid + v.round; bjAct({ a: "join" }); }
-    bjDeckTrack(v);
+    bjS = v; bjEnd = v?.left ? Date.now() + v.left : 0;
     bjRender();
   }
-  function bjRecv(peer, m) {
-    if (m.a === "state") {
-      const v = m.s;
-      if (!v?.tid || peer.name !== v.host) return; // only a host speaks for its table
-      if (bjHost) {
-        if (v.tid === bjHost.tid) return;
-        if (!bjOlder(v, bjHost)) { try { peer.dc.send(JSON.stringify({ t: "bj", a: "state", s: bjView() })); } catch {} return; }
-        clearTimeout(bjTimer); bjHost = null; // two tables at once: the older one wins
-      } else if (bjS && v.tid !== bjS.tid && !bjOlder(v, bjS) && bjOpenPeers().some((p) => p.name === bjS.host)) return;
-      clearTimeout(bjProbe); bjNote = "";
-      bjApply(v);
-    } else if (bjHost) {
-      if (m.a === "sync?") { try { peer.dc.send(JSON.stringify({ t: "bj", a: "state", s: bjView() })); } catch {} }
-      else bjIntent(peer.name, m);
-    }
-  }
-  // Ride on the existing per-peer data channel without touching its code: wrap wireImages.
-  const bjWireImages0 = wireImages;
-  wireImages = function (peer, dc) {
-    bjWireImages0(peer, dc);
-    dc.addEventListener("message", (e) => {
-      if (typeof e.data !== "string" || mod.kick.has(peer.name)) return;
-      let m; try { m = JSON.parse(e.data); } catch { return; }
-      if (m?.t === "bj") bjRecv(peer, m);
-    });
-    const hello = () => { if (bjHost) try { dc.send(JSON.stringify({ t: "bj", a: "state", s: bjView() })); } catch {} };
-    if (dc.readyState === "open") hello(); else dc.addEventListener("open", hello);
-  };
-  // People leaving are noticed by polling the open channels (removePeer closes them without events).
   setInterval(() => {
-    const on = new Set(bjOpenPeers().map((p) => p.name));
-    if (bjHost) {
-      const H = bjHost;
-      let ch = false;
-      for (const p of [...H.players]) {
-        if (p.n === name || on.has(p.n)) continue;
-        if (H.phase === "bet" || H.phase === "done") { H.players.splice(H.players.indexOf(p), 1); ch = true; }
-        else if (p.st === "play") { p.st = "stand"; if (H.players[H.turn] === p) bjNext(); else ch = true; }
-      }
-      if (ch) bjBroadcast();
-    } else if (bjS && !on.has(bjS.host)) {
-      bjRefund(); bjS = null; bjNote = "The host left, table closed."; bjRender();
-    }
     if (bjEnd && bjS && !bjPanel.hidden) $("bjInfo").textContent = bjInfoTxt(bjS); // just the countdown: redrawing here would swallow a tap on Hit
   }, 1000);
   // ---- UI ----
@@ -3631,18 +3467,18 @@
     }
     return r;
   }
-  function bjDeckEl(S) { // a stack that gets thinner, down to the point where the host reshuffles
-    const own = bjHost?.tid === S.tid, rem = own ? bjShoe.length : bjDeck.rem, known = own || bjDeck.known;
+  function bjDeckEl(S) { // a stack that gets thinner, down to the point where the dealer reshuffles
+    const rem = S.rem;
     const w = bjEl("div", "bjdeckw"), d = bjEl("div", "bjdeck");
     for (let i = 0, n = Math.max(1, Math.min(10, Math.ceil((rem - 52) / 26))); i < n; i++) { const c = bjCard(BJ_HIDDEN); c.style.bottom = `${i * 1.5}px`; c.removeAttribute("role"); c.removeAttribute("aria-label"); d.append(c); }
     d.setAttribute("aria-hidden", "true");
-    w.title = known ? `${rem} cards left in the shoe` : "The shoe";
-    w.append(d, bjEl("div", "bjdeckn", known ? `${rem} left` : "Deck"));
+    w.title = `${rem} cards left in the shoe`;
+    w.append(d, bjEl("div", "bjdeckn", `${rem} left`));
     return w;
   }
   const bjInfoTxt = (S) => {
     const left = bjEnd ? Math.max(0, Math.ceil((bjEnd - Date.now()) / 1000)) : 0;
-    return `Host: ${S.host} · Hand ${S.round} · ${S.msg}${left ? ` · ⏱ ${left} s` : ""}`;
+    return `Hand ${S.round} · ${S.msg}${left ? ` · ⏱ ${left} s` : ""}`;
   };
   function bjRender() {
     if (bjPanel.hidden) return;
@@ -3650,8 +3486,8 @@
     const S = bjS, ctl = $("bjCtl"), tab = $("bjTable"), scroll = tab.querySelector(".bjseats")?.scrollTop || 0;
     ctl.replaceChildren(); tab.replaceChildren();
     if (!S) {
-      $("bjInfo").textContent = `${bjNote} No open table.${bjOpenPeers().length ? "" : " Join the call to play with others."}`.trim();
-      ctl.append(bjBtn("Open a table", () => { bjWant = true; bjCreate(); }));
+      $("bjInfo").textContent = "No open table.";
+      ctl.append(bjBtn("Open a table", () => bjAct({ k: "join" })));
       return;
     }
     $("bjInfo").textContent = bjInfoTxt(S);
@@ -3659,40 +3495,32 @@
     if (seen !== bjSeenKey) { bjSeenKey = seen; bjSeen.clear(); }
     const dv = bjVal(S.dealer), top = bjEl("div", "bjtop"), seats = bjEl("div", "bjseats");
     top.append(bjRow("Dealer", "", S.dealer, S.phase === "done" || S.phase === "dealer" ? (dv > 21 ? "bust 💥" : bjIsBJ(S.dealer) ? "Blackjack!" : "") : "", "bjdeal", "", "dealer"), bjDeckEl(S));
-    const me = S.players.find((p) => p.n === name);
+    const me = S.players[S.me];
     S.players.forEach((p, i) => {
       const done = S.phase === "done" && p.bet, net = p.pay - p.bet;
       const st = done ? { bj: `Blackjack! +${net}`, win: `Won +${net}`, push: "Push", lose: `Lost -${p.bet}` }[p.res]
         : [p.bet ? `🪙 ${p.bet}` : S.phase === "bet" ? "no bet" : "watching", { stand: "stood", bust: "bust 💥", bj: "Blackjack!" }[p.st]].filter(Boolean).join(" · ");
-      seats.append(bjRow(p.n + (p.n === S.host ? " 👑" : ""), nameColor(p.n), p.hand, st, i === S.turn ? "bjturn" : "",
+      seats.append(bjRow(p.n, nameColor(p.n), p.hand, st, i === S.turn ? "bjturn" : "",
         done ? (p.res === "win" || p.res === "bj" ? "bjwin" : p.res === "lose" ? "bjlose" : "") : "", "p:" + p.n));
     });
     tab.append(top, seats);
     seats.scrollTop = scroll;
     const turn = `${seen}|${S.turn}`;
     if (turn !== bjTurnKey) { bjTurnKey = turn; seats.querySelector(".bjturn")?.scrollIntoView({ block: "nearest" }); } // long table on a phone: bring the player's hand in view once
-    if (!me) { ctl.append(S.players.length < BJ_MAX ? bjBtn("Sit down", () => { bjWant = true; bjJoinAsked = ""; bjAct({ a: "join" }); }) : bjEl("span", "", "Table full")); return; }
-    if (S.phase === "bet" && !me.bet && !bjMine) {
+    if (!me) { ctl.append(S.players.length < BJ_MAX ? bjBtn("Sit down", () => bjAct({ k: "join" })) : bjEl("span", "", "Table full")); return; }
+    if (S.phase === "bet" && !me.bet) {
       ctl.append(bjEl("span", "", "Bet:"), ...BJ_BETS.map((n) => { const b = bjBtn(`${n} 🪙`, () => bjBet(n)); b.disabled = coins < n; return b; }));
     }
-    if (S.phase === "play" && S.players[S.turn] === me) ctl.append(bjBtn("Hit", () => bjAct({ a: "hit" })), bjBtn("Stand", () => bjAct({ a: "stand" })));
-    if (!me.bet || S.phase === "done") ctl.append(bjBtn("Leave table", () => { bjWant = false; bjAct({ a: "leave" }); }));
+    if (S.phase === "play" && S.players[S.turn] === me) ctl.append(bjBtn("Hit", () => bjAct({ k: "hit" })), bjBtn("Stand", () => bjAct({ k: "stand" })));
+    if (!me.bet || S.phase === "done") ctl.append(bjBtn("Leave table", () => bjAct({ k: "leave" })));
   }
   function bjBet(n) {
-    if (!bjS || bjS.phase !== "bet" || bjMine || !betOn("bj", n)) return;
-    bjSaveMine({ tid: bjS.tid, round: bjS.round, amt: n });
-    bjAct({ a: "bet", amt: n });
-    bjRender();
+    if (bjS?.phase === "bet" && gamesOn(n)) bjAct({ k: "bet", n });
   }
   function bjOpen() {
-    $("gamePanel").hidden = true; bjPanel.hidden = false; bjWant = true; bjJoinAsked = "";
-    if (bjHost) { bjSeat(name); bjBroadcast(); }
-    else if (bjS) bjAct({ a: "join" });
-    else { // no table known: ask around, become the host if nobody answers
-      bjSendAll({ t: "bj", a: "sync?" });
-      clearTimeout(bjProbe);
-      bjProbe = setTimeout(() => { if (!bjS && !bjHost && !bjPanel.hidden) bjCreate(); }, 800);
-    }
+    if (!gamesOn()) return;
+    $("gamePanel").hidden = true; bjPanel.hidden = false;
+    bjAct({ k: "join" });
     bjRender();
   }
   const bjClose = () => { bjPanel.hidden = true; };
@@ -3706,21 +3534,12 @@
   }
   // ---- end Blackjack JS ----
   // ---- Jackpot (kanban #61): JS ----
-  // A shared pot. Anyone starts a round and becomes its host (the authority). For ~30 s players deposit coins
-  // (spent here with spend()); deposits go to the host and the host broadcasts the state over the call data
-  // channels as {t:"jp"}. Chance = deposit / pot. At the end the host draws, everyone sees the same wheel spin,
-  // and the winner's own client adds the pot with earn(). If the host vanishes, each client refunds itself.
+  // A shared pot, run by the server (kanban #123): it charges the stakes, holds them and draws at the end, weighted by stake (chance = stake / pot).
+  // It sends the round after every change; every page spins the wheel to the same stop.
   const JP_MS = 30000, JP_SPIN = 4500, JP_AMOUNTS = [10, 50, 100, 500], JP_ANN_RE = /​⁣game$/;
   let jp = null; // current round: { id, host, end, deps: [[name, coins]], seen, done, win, spinning }
-  const jpMine = new Map(); // round id -> coins I put in (for refunds)
   const jpPot = (deps) => deps.reduce((s, [, n]) => s + n, 0);
   const jpPct = (n, pot) => `${(pot ? (n / pot) * 100 : 0).toFixed(1)}%`;
-  const jpPeerOpen = (who) => [...peers.values()].some((p) => p.name === who && p.dc?.readyState === "open");
-  const jpClean = (d) => (Array.isArray(d) ? d : []).filter((x) => Array.isArray(x) && typeof x[0] === "string" && Number(x[1]) > 0).map(([w, n]) => [w.slice(0, 24), Math.floor(n)]);
-  function jpSend(o, to) {
-    const msg = JSON.stringify({ t: "jp", ...o });
-    for (const p of peers.values()) if (p.dc?.readyState === "open" && (!to || p.name === to)) try { p.dc.send(msg); } catch {}
-  }
   // ui: a wide card in the 🎮 Games popup, plus a small "join" toast when someone opens a round
   const jpCard = document.createElement("div");
   jpCard.className = "mcard"; jpCard.id = "jpCard";
@@ -3759,52 +3578,22 @@
   function jpResetWheel() { const w = $("jpWheel"); w.style.transition = "none"; w.style.transform = ""; }
   function jpPaint() {
     const live = !!jp && !jp.done, left = live ? Math.max(0, Math.ceil((jp.end - Date.now()) / 1000)) : 0;
-    const deps = jp?.deps || [], pot = jpPot(deps), mine = (jp && jpMine.get(jp.id)) || 0, st = $("jpStatus");
+    const deps = jp?.deps || [], pot = jpPot(deps), mine = deps.find((d) => d[0] === name)?.[1] || 0, st = $("jpStatus");
     $("jpStart").hidden = live || !!jp?.spinning;
     jpCard.querySelectorAll("[data-jp]").forEach((b) => { b.hidden = !live; b.disabled = !live || left <= 0 || coins < Number(b.dataset.jp); });
     st.classList.toggle("jpWin", !!jp?.win && !jp.spinning);
     if (!jp) st.textContent = "No active round. Start one and everyone has 30 s to join.";
-    else if (live) st.textContent = `⏳ ${left} s · host: ${jp.host}` + (mine ? ` · yours ${mine} 🪙 (${jpPct(deps.find((d) => d[0] === name)?.[1] || 0, pot)})` : "");
+    else if (live) st.textContent = `⏳ ${left} s · host: ${jp.host}` + (mine ? ` · yours ${mine} 🪙 (${jpPct(mine, pot)})` : "");
     else if (jp.spinning) st.textContent = "🎡 Wheel spinning…";
     else if (jp.win) st.textContent = `🏆 ${jp.win.winner} won: +${jp.win.pot} 🪙 (${jpPct(jp.deps.find((d) => d[0] === jp.win.winner)?.[1] || 0, jp.win.pot)})`;
     if (!jp?.spinning) jpWheel(deps);
   }
-  const jpState = () => ({ a: "state", id: jp.id, host: jp.host, left: jp.end - Date.now(), deps: jp.deps });
-  function jpAdd(who, n) { const e = jp.deps.find((d) => d[0] === who); if (e) e[1] += n; else jp.deps.push([who, n]); }
-  function jpRefund(id, why) { const n = jpMine.get(id); if (n) { jpMine.delete(id); earn(n, why, "refund", { g: "jp" }); } }
-  function jpStartRound() {
-    if (jp && !jp.done) return;
-    jp = { id: Date.now() + Math.random(), host: name, end: Date.now() + JP_MS, deps: [], seen: Date.now() };
-    jpResetWheel();
-    send({ type: "chat", text: `💰 ${name} started a Jackpot round! Join within 30 s: 🎮 Games → 💰 Jackpot​⁣game` });
-    jpSend(jpState()); jpPaint();
-  }
   function jpDeposit(n) {
-    if (!jp || jp.done || Date.now() >= jp.end) return;
-    if (jp.host !== name && !jpPeerOpen(jp.host)) return alert("No connection to the host.");
-    if (!betOn("jp", n)) return;
-    jpMine.set(jp.id, (jpMine.get(jp.id) || 0) + n);
-    if (jp.host === name) { jpAdd(name, n); jpSend(jpState()); } else jpSend({ a: "dep", id: jp.id, n }, jp.host);
-    jpPaint();
-  }
-  function jpDraw() { // host only
-    jp.done = true;
-    const deps = jp.deps, pot = jpPot(deps);
-    if (!pot) { jpSend({ a: "cancel", id: jp.id, host: name }); jp = null; jpPaint(); return; }
-    const r = Math.random() * pot;
-    let x = r;
-    const winner = (deps.find(([, n]) => (x -= n) < 0) || deps.at(-1))[0];
-    const m = { a: "win", id: jp.id, host: name, deps, pot, winner, r };
-    jpSend(m); jpWin(m);
-    const pct = jpPct(deps.find((d) => d[0] === winner)[1], pot);
-    setTimeout(() => send({ type: "chat", text: `💰 ${winner} won the Jackpot: +${pot} 🪙 (odds ${pct}, ${deps.length} players)⁣game` }), JP_SPIN);
+    if (!jp || jp.done || Date.now() >= jp.end || !gamesOn(n)) return;
+    eco({ a: "jp", k: "dep", n });
   }
   function jpWin(m) { // everyone, the host included
-    const mine = jpMine.get(m.id) || 0, counted = m.deps.find((d) => d[0] === name)?.[1] || 0;
-    jpMine.delete(m.id);
-    if (mine > counted) earn(mine - counted, "jackpot refund (too late)", "refund", { g: "jp" }); // deposit reached the host after the draw
-    if (m.winner === name && counted > 0) earn(m.pot, "jackpot 💰", "jp");
-    if (counted > 0 && $("gamePanel").hidden) jpOpen();
+    if (m.deps.some((d) => d[0] === name) && $("gamePanel").hidden) jpOpen();
     jp = { id: m.id, host: m.host, end: 0, deps: m.deps, done: true, win: m, spinning: true };
     jpToast.hidden = true;
     jpWheel(m.deps);
@@ -3815,56 +3604,21 @@
     jpPaint();
     setTimeout(() => { if (jp?.win === m) { jp.spinning = false; jpPaint(); } }, JP_SPIN - 400);
   }
-  function jpRecv(peer, m) {
-    const from = peer.name;
-    if (m.a === "dep") { // host: a player's deposit (already spent on their side)
-      const n = Number(m.n);
-      if (jp && !jp.done && jp.host === name && m.id === jp.id && Number.isInteger(n) && n > 0 && n <= 1e7) { jpAdd(from, n); jpSend(jpState()); jpPaint(); }
-      return;
-    }
-    if (m.host !== from || typeof m.id !== "number") return; // only a round's host speaks for it
-    if (m.a === "state") {
-      if (jp?.id === m.id && jp.done) return;
-      if (jp && !jp.done && jp.id !== m.id) { // two rounds at once: the older one wins
-        if (m.id > jp.id) return;
-        if (jp.host === name) { jpSend({ a: "cancel", id: jp.id, host: name }); jpRefund(jp.id, "jackpot canceled, refund"); }
-      }
-      const isNew = jp?.id !== m.id;
-      jp = { id: m.id, host: m.host, end: Date.now() + Math.max(0, Math.min(JP_MS, Number(m.left) || 0)), deps: jpClean(m.deps), seen: Date.now() };
-      if (isNew) { jpResetWheel(); jpPrompt(m.host); }
+  function jpRecv(m) {
+    if (m.k === "state") {
+      if (jp?.id !== m.id) jpResetWheel();
+      jp = { id: m.id, host: m.host, end: Date.now() + m.left, deps: m.deps };
       jpPaint();
-    } else if (m.a === "win") {
-      if (jp?.id === m.id && jp.win) return;
-      const deps = jpClean(m.deps), pot = jpPot(deps);
-      if (!pot || !deps.some((d) => d[0] === m.winner)) return;
-      jpWin({ ...m, deps, pot, r: Math.min(pot, Math.max(0, Number(m.r) || 0)) });
-    } else if (m.a === "cancel") {
-      jpRefund(m.id, "jackpot canceled, refund");
-      if (jp?.id === m.id) { jp = null; jpPaint(); }
-    }
+    } else if (m.k === "win") jpWin(m);
+    else if (m.k === "cancel" && jp?.id === m.id) { jp = null; jpPaint(); }
   }
   setInterval(() => {
     if (!jp || jp.done) return;
-    if (jp.host === name) { if (Date.now() >= jp.end) return jpDraw(); jpSend(jpState()); }
-    else if (Date.now() - jp.seen > 5000) { // the host left (or lost the call) before the draw: refund my own deposit
-      add([document.createTextNode(`💰 ${jp.host} left, Jackpot round canceled`)], "sys");
-      jpRefund(jp.id, "jackpot refund");
-      jp = null;
-    }
+    if (Date.now() > jp.end + 5000) jp = null; // the result never came (connection lost)
     jpPaint();
   }, 1000);
-  $("jpStart").onclick = jpStartRound;
+  $("jpStart").onclick = () => { if (gamesOn()) eco({ a: "jp", k: "start" }); };
   jpCard.addEventListener("click", (e) => { const n = Number(e.target.dataset?.jp); if (n) jpDeposit(n); });
-  // hooks without touching the existing code: data channel messages and the "round opened" chat line
-  const jpWireImages = wireImages;
-  wireImages = (peer, dc) => {
-    jpWireImages(peer, dc);
-    dc.addEventListener("message", (e) => {
-      if (typeof e.data !== "string" || !e.data.startsWith('{"t":"jp"') || mod.kick.has(peer.name)) return;
-      let m; try { m = JSON.parse(e.data); } catch { return; }
-      jpRecv(peer, m);
-    });
-  };
   const jpRenderChat = renderChat;
   renderChat = (m, live = false) => {
     jpRenderChat(m, live);
@@ -3874,12 +3628,10 @@
   // ---- end Jackpot JS ----
   // ===== Coin chart + seize vote (kanban #66/#67): JS. Every 30 s (and once per new call connection) each client sends
   // {t:"cc",a:"bal"} with its balance over the "img" data channel; the 🎮 popup draws one line per online person.
-  // "⚖️ El koy": the starter sends {a:"start"} to its peers, voters answer {a:"vote"} within 10 s (silence = yes, starter = yes),
-  // the starter tallies and sends {a:"res"}. Payouts only happen on that live data-channel message; the chat lines are plain
-  // grey "game" lines, so history replays can never start a vote or pay anyone. =====
-  const CC_MAX = 30, CC_VOTE_MS = 10000, CC_CD = 120000, CC_NS = "http://www.w3.org/2000/svg";
-  let ccEvery = 30000, ccTimer = 0, ccVote = null, ccAsk = null, ccBusyUntil = 0;
-  const ccSeries = new Map(), ccDone = new Set(); // name -> [{t: local receive time, c: coins}]; applied result ids
+  // "⚖️ Seize": the server runs the vote (kanban #123) and moves the coins; the chart stays display-only. =====
+  const CC_MAX = 30, CC_VOTE_MS = 10000, CC_NS = "http://www.w3.org/2000/svg";
+  let ccEvery = 30000, ccTimer = 0, ccAsk = null;
+  const ccSeries = new Map(); // name -> [{t: local receive time, c: coins}]
   const ccWrap = document.createElement("div");
   ccWrap.id = "ccWrap";
   ccWrap.innerHTML = '<h4>📈 Coin chart</h4><div id="ccChart"></div><div id="ccLegend"></div>' +
@@ -3973,48 +3725,18 @@
   // ---- seize vote ----
   const ccNote = (t) => { $("ccNote").textContent = t; };
   $("ccStart").onclick = () => {
-    const target = $("ccTarget").value, now = Date.now(), wait = Number(localStorage.getItem("ccLastVote") || 0) + CC_CD - now;
+    const target = $("ccTarget").value;
     if (!target) return ccNote("Nobody but you is on the chart.");
-    if (ccVote || ccAsk || now < ccBusyUntil) return ccNote("Another vote is already running.");
-    if (wait > 0) return ccNote(`Wait ${Math.ceil(wait / 1000)} s before a new vote.`);
-    const live = new Set(ccLive().map(([n]) => n)), bal = ccSeries.get(target)?.at(-1)?.c;
-    if (!ccOpen().some((p) => p.ccName === target) || bal == null) return ccNote(`${target} is not in the call.`);
-    const voters = [...new Set(ccOpen().map((p) => p.ccName).filter((n) => n && n !== target && n !== name && live.has(n)))];
-    const id = String(now);
-    ccVote = { id, target, bal, voters: new Set(voters), answered: new Set(), no: new Set(), timer: setTimeout(ccTally, CC_VOTE_MS + 1500) };
-    ccBusyUntil = now + CC_VOTE_MS + 3000;
-    localStorage.setItem("ccLastVote", now);
-    ccSendAll({ t: "cc", a: "start", id, from: name, target, bal, voters });
-    send({ type: "chat", text: `⚖️ ${name} started a vote to seize ${target}'s assets (🪙 ${ccNum(bal)}). Anyone who doesn't vote within 10 s counts as yes.⁣game` });
-    ccNote(`Vote started (${voters.length} voters)…`);
-    if (!voters.length) ccTally();
+    if (gamesOn()) eco({ a: "seize", k: "start", target });
   };
-  function ccTally() {
-    const v = ccVote;
-    if (!v) return;
-    clearTimeout(v.timer); ccVote = null;
-    const total = v.voters.size + 1, yes = total - v.no.size, pass = yes * 2 >= total;
-    const to = [...v.voters, name], share = Math.floor(v.bal / to.length);
-    const res = { t: "cc", a: "res", id: v.id, from: name, target: v.target, pass, yes, total, bal: v.bal, share, to };
-    ccSendAll(res); ccApply(res);
-    send({ type: "chat", text: pass
-      ? `⚖️ Vote passed (${yes}/${total} yes): ${v.target}'s 🪙 ${ccNum(v.bal)} seized, +${ccNum(share)} 🪙 each to ${to.length} people⁣game`
-      : `⚖️ Vote rejected (${yes}/${total} yes): ${v.target} keeps their assets⁣game` });
-    ccNote(pass ? "Passed." : "Rejected.");
-  }
-  function ccApply(r) { // only ever called for a live result (data channel or the starter's own tally)
-    ccBusyUntil = 0; ccCloseAsk();
-    if (ccDone.has(r.from + r.id)) return;
-    ccDone.add(r.from + r.id);
-    if (!r.pass) return;
-    if (r.target === name) {
-      const lost = coins;
-      if (lost > 0 && spend(lost)) eco({ a: "seized", n: lost }), add([document.createTextNode(`-${lost} 🪙 seized`)], "sys");
-    } else if (Array.isArray(r.to) && r.to.includes(name)) {
-      const share = Math.floor(Number(r.share));
-      if (share > 0 && share <= Number(r.bal)) setTimeout(() => earn(share, `seizure: ${r.target}`, "seize"), 1500); // paid from what the target gave up, which arrives first
+  function seizeRecv(m) {
+    if (m.k === "start") {
+      if (m.you === "target") ccShowAsk(`⚖️ ${m.from} started a vote to seize your assets!`, null);
+      else if (m.you === "voter") ccShowAsk(`⚖️ ${m.from} wants to seize ${m.target}'s 🪙 ${ccNum(m.bal)}. Agree? (no answer counts as yes)`, (yes) => eco({ a: "seize", k: "vote", id: m.id, yes }));
+    } else if (m.k === "res") {
+      ccCloseAsk(); ccNote(m.pass ? "Passed." : "Rejected.");
+      setTimeout(ccSample, 300); // the chart shows the new balances right away
     }
-    setTimeout(ccSample, 300); // the chart shows the new balances right away
   }
   function ccShowAsk(text, onVote) {
     ccCloseAsk();
@@ -4037,22 +3759,6 @@
       if (typeof m.name !== "string") return;
       peer.ccName = m.name.slice(0, 24);
       ccAdd(peer.ccName, Number(m.coins)); ccDraw();
-    } else if (m.a === "start") {
-      if (typeof m.id !== "string" || typeof m.target !== "string") return;
-      ccBusyUntil = Date.now() + CC_VOTE_MS + 3000;
-      const from = peer.ccName || peer.name;
-      if (m.target === name) return ccShowAsk(`⚖️ ${from} started a vote to seize your assets!`, null);
-      if (!Array.isArray(m.voters) || !m.voters.includes(name)) return;
-      ccShowAsk(`⚖️ ${from} wants to seize ${m.target}'s 🪙 ${ccNum(Number(m.bal) || 0)}. Agree? (no answer counts as yes)`,
-        (yes) => ccSendTo(dc, { t: "cc", a: "vote", id: m.id, yes: !!yes }));
-    } else if (m.a === "vote") {
-      const v = ccVote, who = peer.ccName;
-      if (!v || m.id !== v.id || !v.voters.has(who) || v.answered.has(who)) return;
-      v.answered.add(who);
-      if (m.yes === false) v.no.add(who);
-      if (v.answered.size === v.voters.size) ccTally(); // everyone answered: no need to wait
-    } else if (m.a === "res") {
-      if (typeof m.id === "string" && typeof m.target === "string" && m.from === peer.ccName) ccApply(m);
     }
   }
   const ccWire = wireImages;

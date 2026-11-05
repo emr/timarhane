@@ -1,12 +1,18 @@
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { readFileSync, writeFileSync, renameSync, existsSync } from "node:fs";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 
+const ECONOMY_FILE = fileURLToPath(new URL("./economy.json", import.meta.url));
+const eco = existsSync(ECONOMY_FILE) ? JSON.parse(readFileSync(ECONOMY_FILE, "utf8")) : { wallets: {} }; // a corrupt file stops the start instead of wiping everyone
+if (!eco.wallets || typeof eco.wallets !== "object") throw new Error("economy.json has no wallets: refusing to start over it");
 const MIGRATE_CAP = 10000; // the most a browser's old localStorage balance can carry over to the server (kanban #122)
+const FIRST_START = !eco.migrateUntil;
+const MIGRATE_UNTIL = (eco.migrateUntil ||= Date.now() + 86400000); // 24 h after this server version first started; kept in economy.json so restarts don't extend it
+const START_COINS = 1000; // what a new wallet gets once the migration has closed
 const PORT = Number(process.env.PORT) || 8080;
 const HOST = "127.0.0.1"; // only reachable locally; the tunnel forwards to it
 
@@ -114,13 +120,12 @@ function brawlClean(m) {
 
 // ---- Economy (kanban #122): the server is the only source of truth for coins, items and bank. ----
 // A wallet is keyed by a secret token the browser made and sends in hello; tokens are never broadcast.
-// Step 1: casino outcomes are still decided by clients, so their payouts are only capped here by bet and rate.
-const ECONOMY_FILE = fileURLToPath(new URL("./economy.json", import.meta.url));
+// Casino, blackjack, Jackpot and seizure are decided here too (kanban #123, the "Games" section).
 const KANBAN_FILE = fileURLToPath(new URL("./kanban.json", import.meta.url));
-const eco = existsSync(ECONOMY_FILE) ? JSON.parse(readFileSync(ECONOMY_FILE, "utf8")) : { wallets: {} }; // a corrupt file stops the start instead of wiping everyone
 const doneCards = () => { try { return JSON.parse(readFileSync(KANBAN_FILE, "utf8")).filter((c) => c.status === "done"); } catch { return []; } };
 eco.debts ??= []; // loans (kanban #112): { id, b: borrower token, l: lender token, n, at }. Tokens stay here, clients only get names.
 eco.paidCards ??= doneCards().map((c) => c.id); // cards finished before the ledger existed were already paid in the browsers
+eco.newWallets ??= {}; // ip -> creation times of the last 24 h, so a restart doesn't reset the daily limit
 let saveTimer = null;
 function saveNow() {
   clearTimeout(saveTimer); saveTimer = null;
@@ -128,7 +133,8 @@ function saveNow() {
   catch (err) { console.error("economy save failed", err); }
 }
 const save = () => { saveTimer ??= setTimeout(saveNow, 500); };
-for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sig, () => { if (saveTimer) saveNow(); process.exit(0); });
+if (FIRST_START) saveNow(); // the deadline must survive even if nothing else happens first
+for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sig, () => { stakesBack(); saveNow(); process.exit(0); });
 
 const GIFTS = { rose: ["🌹", "Rose", 50], tea: ["☕", "Tea", 100], lokum: ["🍬", "Turkish delight", 200], diamond: ["💎", "Diamond", 1500], rocket: ["🚀", "Rocket", 3000] };
 const JUKE_PRICE = 5, JUKE_STOP = 10, MSG_EARN = 15, MSG_GAP = 5000, MOTHERLODE = 500, MOTHERLODE_GAP = 3600000, CARD_EARN = 500, BRAWL_PRIZE = 30;
@@ -137,14 +143,13 @@ const SELL = { "stone:fire": 150, "stone:ice": 150, "stone:shadow": 200, "stone:
 for (const [id, [, , price]] of Object.entries(GIFTS)) { SELL[`gift:${id}`] = Math.floor(price * 0.5); SELL[`giftall:${id}`] = Math.floor(price * 0.1); } // resale never creates coins
 const GIFT_ALL_MAX = 9; // 10% each, so more than 9 receivers would create coins
 const BETS = { slot: [10, 50, 100], coin: [10, 50, 100], dice: [10, 50, 100], bj: [10, 50, 100], jp: [10, 50, 100, 500] };
-const WIN_MULT = { slot: [1, 15, 40], coin: [1.9], dice: [1.9, 5.7], bj: [1, 2, 2.5] };
-const REFUNDS = new Set(["bj", "jp", "juke", "jukestop"]);
-const OPEN_MS = 600000, CASINO_NET_HOUR = 6000, METIN_HOUR = 6000, BRAWL_GAP = 60000, BRAWL_HOUR = 300, NEW_WALLETS_PER_IP = 5;
+const REFUNDS = new Set(["juke", "jukestop"]);
+const OPEN_MS = 600000, METIN_HOUR = 6000, BRAWL_GAP = 60000, BRAWL_HOUR = 300, NEW_WALLETS_PER_IP = 5;
 const BANK_TERMS = [{ min: 5, rate: 0.03 }, { min: 15, rate: 0.10 }, { min: 60, rate: 0.45 }], BANK_MAX_LOCKED = 3000, BANK_MAX_TERMS = 20;
 
 const has = (o, k) => typeof k === "string" && Object.hasOwn(o, k);
 const isAmt = (n) => Number.isSafeInteger(n) && n > 0 && n <= 1e9;
-const walletMsg = (w, extra) => ({ type: "wallet", coins: w.coins, inv: w.inv, bank: w.bank, terms: w.terms, pin: !!w.pin, needMigrate: !w.migrated, ...extra });
+const walletMsg = (w, extra) => ({ type: "wallet", coins: w.coins, inv: w.inv, bank: w.bank, terms: w.terms, pin: !!w.pin, needMigrate: !w.migrated, games: 2, ...extra });
 function sync(token, extra) { // the new state to every tab of this wallet
   const w = eco.wallets[token];
   for (const c of wss.clients) if (c.token === token) send(c, walletMsg(w, extra));
@@ -172,28 +177,26 @@ function capHour(r, key, n, cap, now) { // how much of n still fits in this hour
   const ok = Math.max(0, Math.min(n, cap - h.sum));
   h.sum += ok; return ok;
 }
-function takeOpen(r, g, now) {
-  const b = r.open[g];
-  delete r.open[g];
-  return b && now - b.at < OPEN_MS ? b : null;
-}
-// Jackpot and seizure are zero-sum: payouts come only out of what was really paid in, so they can move coins but not create them.
-let jpPool = 0, jpAt = 0, seizePool = 0, seizeAt = 0;
-
 // Who may be exempt: the local bot only. The tunnel also arrives from localhost, but always with a cf-connecting-ip header.
 const isBot = (ws) => !ws.token && ws.local && ws.name === "Claude (AI)";
-const newWallets = new Map(); // ip -> creation times (memory only)
+const startCoins = (w) => { w.migrated = true; w.coins += START_COINS; };
 function ecoJoin(ws, token) {
+  const now = Date.now();
   if (!eco.wallets[token]) {
-    if (!ws.local) { // every wallet can claim a migration, so don't let one connection make them without end
-      const now = Date.now(), list = (newWallets.get(ws.ip) || []).filter((t) => now - t < 86400000);
-      newWallets.set(ws.ip, list);
+    if (!ws.local) { // every wallet starts with coins, so don't let one connection make them without end
+      for (const [ip, list] of Object.entries(eco.newWallets)) {
+        const keep = list.filter((t) => now - t < 86400000);
+        if (keep.length) eco.newWallets[ip] = keep; else delete eco.newWallets[ip];
+      }
+      const list = Object.hasOwn(eco.newWallets, ws.ip) ? eco.newWallets[ws.ip] : [];
       if (list.length >= NEW_WALLETS_PER_IP) return send(ws, { type: "wallet", denied: "⚠️ Too many new wallets from this connection today. Use the browser you used before." });
       list.push(now);
+      eco.newWallets[ws.ip] = list;
     }
     eco.wallets[token] = { coins: 0, inv: {}, bank: 0, terms: [], pin: 0, motherAt: 0, migrated: false };
     save();
   }
+  if (!eco.wallets[token].migrated && now >= MIGRATE_UNTIL) { startCoins(eco.wallets[token]); save(); }
   ws.token = token;
   send(ws, walletMsg(eco.wallets[token]));
 }
@@ -276,6 +279,261 @@ setInterval(() => { // an unanswered request just expires
   for (const q of loanAsks.values()) if (q.exp <= now) { askGone(q); sync(q.b, { say: `🤝 ${nameOf(q.l)} didn't answer your loan request.` }); }
 }, 5000);
 
+// ---- Games (kanban #123): the server rolls, deals, draws and counts. Pages only send a bet or a choice and show what comes back. ----
+const later = (ms, fn) => setTimeout(() => { try { fn(); } catch (err) { console.error("economy timer", err); } }, ms); // an error in a timer must not stop the server
+const gameLine = (from, text) => broadcast({ type: "chat", from, text: `${text}${MARK}game`, at: Date.now() }); // the grey line in chat
+const walletOnline = (token) => onlineWallets().some((c) => c.token === token);
+const GAME_ANNOUNCE = 100, SLOT = ["🍒", "🍋", "🔔", "⭐", "7️⃣", "💎"], DICE_PICKS = ["1", "2", "3", "4", "5", "6", "low", "high"];
+// Each returns ~95% (same odds and multipliers as before): slot pair 90/216 x1, 5 triples 1/216 x15, 💎💎💎 1/216 x40; coin 1/2 x1.9; dice low/high 1/2 x1.9, exact 1/6 x5.7.
+const CASINO = {
+  slot(ch) {
+    if (ch !== "spin") return null;
+    const reels = [0, 1, 2].map(() => SLOT[randomInt(6)]), top = Math.max(...reels.map((x) => reels.filter((y) => y === x).length)), show = reels.join("");
+    return { mult: top === 3 ? (reels[0] === "💎" ? 40 : 15) : top === 2 ? 1 : 0, show, line: (n) => `🎰 ${n} hit ${show} on the slots` };
+  },
+  coin(ch) {
+    if (ch !== "heads" && ch !== "tails") return null;
+    const x = randomInt(2) ? "tails" : "heads";
+    return { mult: x === ch ? 1.9 : 0, show: x === "tails" ? "Tails" : "Heads", line: (n) => `🪙 ${n} called ${x} on a coin flip` };
+  },
+  dice(ch) {
+    if (!DICE_PICKS.includes(ch)) return null;
+    const x = randomInt(6) + 1;
+    return { mult: ch === String(x) ? 5.7 : (ch === "low" && x <= 3) || (ch === "high" && x >= 4) ? 1.9 : 0, show: `Rolled ${x}`, roll: x, line: (n) => `🎲 ${n} rolled a ${x}` };
+  },
+};
+function casinoPlay(ws, w, r, m, now) {
+  const g = m.g, bet = m.n;
+  if (!has(CASINO, g)) return refuse(ws, "❌ Bet refused.");
+  const o = BETS[g].includes(bet) && w.coins >= bet ? CASINO[g](m.ch) : null;
+  if (!o || !gapOk(r, "bet", 200, now)) { send(ws, { type: "casino", g, no: true }); return refuse(ws, "❌ Bet refused."); }
+  const win = Math.round(bet * o.mult);
+  w.coins += win - bet;
+  sync(ws.token);
+  send(ws, { type: "casino", g, bet, win, show: o.show, roll: o.roll });
+  if (win >= GAME_ANNOUNCE) gameLine(ws.name, `${o.line(ws.name)}, +${win} 🪙`);
+}
+
+// Blackjack: one table, 6-deck shoe. The shoe and the hole card stay here; bjView is all a page ever gets. Same flow as before (#60, #111).
+const BJ_BET_MS = 15000, BJ_TURN_MS = 20000, BJ_DONE_MS = 6000, BJ_MAX = 7, BJ_SIT_OUT = 3, BJ_HIDDEN = "🂠";
+let bj = null, bjShoe = [], bjDealer = [], bjTimer = null, bjEnd = 0;
+function bjNewShoe() {
+  const s = [];
+  for (let d = 0; d < 6; d++) for (const su of "♠♥♦♣") for (const c of ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"]) s.push(c + su);
+  for (let i = s.length - 1; i > 0; i--) { const j = randomInt(i + 1); [s[i], s[j]] = [s[j], s[i]]; }
+  return s;
+}
+const bjDraw = () => { if (bjShoe.length < 52) bjShoe = bjNewShoe(); return bjShoe.pop(); };
+function bjVal(h) {
+  let t = 0, a = 0;
+  for (const c of h) { const x = c.slice(0, -1); t += x === "A" ? 11 : ["J", "Q", "K", "10"].includes(x) ? 10 : Number(x); if (x === "A") a++; }
+  while (t > 21 && a) { t -= 10; a--; }
+  return t;
+}
+const bjIsBJ = (h) => h.length === 2 && bjVal(h) === 21;
+const bjView = () => ({
+  tid: bj.tid, round: bj.round, phase: bj.phase, turn: bj.turn, msg: bj.msg, rem: bjShoe.length, left: bjEnd ? Math.max(0, bjEnd - Date.now()) : 0,
+  players: bj.players.map(({ n, bet, hand, st, res, pay }) => ({ n, bet, hand, st, res, pay })),
+  dealer: bj.phase === "bet" ? [] : bj.phase === "play" ? [bjDealer[0], BJ_HIDDEN] : bjDealer,
+});
+function bjSend(only) {
+  const v = bj && bjView();
+  for (const c of only ? [only] : wss.clients) if (c.token) send(c, { type: "bj", s: v && { ...v, me: bj.players.findIndex((p) => p.token === c.token) } });
+}
+function bjArm(ms, fn) {
+  clearTimeout(bjTimer); bjEnd = ms ? Date.now() + ms : 0;
+  if (ms) bjTimer = later(ms, fn);
+}
+function bjDeal() {
+  if (!bj.players.some((p) => p.bet)) { bjArm(0); bj.msg = "Waiting for bets"; return bjSend(); }
+  bjDealer = [bjDraw(), bjDraw()];
+  for (const p of bj.players) { p.hand = p.bet ? [bjDraw(), bjDraw()] : []; p.st = p.bet ? (bjIsBJ(p.hand) ? "bj" : "play") : ""; }
+  if (bjIsBJ(bjDealer)) return bjSettle();
+  bj.phase = "play"; bj.turn = -1; bjNext();
+}
+function bjIdle() { const p = bj.players[bj.turn]; if (p) p.st = "stand"; bjNext(); } // idle: stands
+function bjNext() {
+  bj.turn = bj.players.findIndex((p, i) => i > bj.turn && p.st === "play");
+  if (bj.turn < 0) return bjDealerPlay();
+  const p = bj.players[bj.turn];
+  bj.msg = `Turn: ${p.n}`;
+  bjArm(walletOnline(p.token) ? BJ_TURN_MS : 1500, bjIdle); bjSend(); // someone who is gone stands after a moment
+}
+function bjDealerPlay() {
+  const need = bj.players.some((p) => p.st === "stand");
+  bj.phase = "dealer"; bj.turn = -1; bj.msg = "Dealer's turn"; bjArm(0);
+  const step = () => {
+    bjSend();
+    if (need && bjVal(bjDealer) < 17) bjTimer = later(700, () => { bjDealer.push(bjDraw()); step(); });
+    else bjTimer = later(700, bjSettle);
+  };
+  step();
+}
+function bjSettle() {
+  const d = bjVal(bjDealer), dbj = bjIsBJ(bjDealer);
+  bj.phase = "done"; bj.turn = -1;
+  for (const p of bj.players) {
+    if (!p.bet) continue;
+    const v = bjVal(p.hand);
+    p.res = p.st === "bust" ? "lose" : p.st === "bj" ? (dbj ? "push" : "bj") : dbj ? "lose" : d > 21 || v > d ? "win" : v === d ? "push" : "lose";
+    p.pay = { bj: p.bet * 2.5, win: p.bet * 2, push: p.bet, lose: 0 }[p.res];
+    if (p.pay) { eco.wallets[p.token].coins += p.pay; sync(p.token); }
+    if (p.pay - p.bet >= GAME_ANNOUNCE) gameLine(p.n, `🃏 ${p.n} ${p.res === "bj" ? "hit blackjack" : "won"} at the blackjack table, +${p.pay - p.bet} 🪙`);
+  }
+  bj.msg = dbj ? "Dealer has blackjack" : d > 21 ? `Dealer busts (${d})` : `Dealer ${d}`;
+  bjArm(BJ_DONE_MS, bjNewRound); bjSend();
+}
+function bjClose() { clearTimeout(bjTimer); bjEnd = 0; bj = null; bjSend(); } // nobody seated: no table, no timers
+function bjNewRound() { // gone, or sat out BJ_SIT_OUT dealt hands in a row: the seat is free again
+  bj.players = bj.players.filter((p) => { p.out = p.bet ? 0 : p.out + 1; return walletOnline(p.token) && p.out < BJ_SIT_OUT; });
+  if (!bj.players.length) return bjClose();
+  bj.round++; bj.phase = "bet"; bj.turn = -1; bj.msg = "Bets open"; bjDealer = [];
+  for (const p of bj.players) Object.assign(p, { bet: 0, hand: [], st: "", res: "", pay: 0 });
+  bjArm(0); bjSend();
+}
+function bjUnseat(p) { // only between hands, or with a stake no cards were dealt for
+  if (bj.phase === "bet" && p.bet) { eco.wallets[p.token].coins += p.bet; sync(p.token); }
+  if (bj.players.indexOf(p) < bj.turn) bj.turn--; // someone watching left during a hand
+  bj.players.splice(bj.players.indexOf(p), 1);
+  if (!bj.players.length) return bjClose();
+  if (bj.phase === "bet") {
+    if (!bj.players.some((x) => x.bet)) { bjArm(0); bj.msg = "Bets open"; }
+    else if (bj.players.every((x) => x.bet)) return bjDeal();
+  }
+  bjSend();
+}
+function bjAction(ws, w, r, m, now) {
+  const p = bj?.players.find((x) => x.token === ws.token);
+  switch (m.k) {
+    case "join":
+      if (!bj) { bj = { tid: String(now), round: 1, phase: "bet", players: [], turn: -1, msg: "Bets open" }; bjShoe = bjNewShoe(); bjDealer = []; }
+      if (!p && bj.players.length < BJ_MAX) bj.players.push({ token: ws.token, n: ws.name, bet: 0, hand: [], st: "", res: "", pay: 0, out: 0 });
+      return bjSend();
+    case "leave":
+      if (p && (!p.bet || bj.phase === "done")) bjUnseat(p);
+      return;
+    case "bet":
+      if (!p || bj.phase !== "bet" || p.bet || !BETS.bj.includes(m.n) || w.coins < m.n) return refuse(ws, "❌ Bet refused.");
+      w.coins -= m.n; p.bet = m.n; p.out = 0; bj.msg = `${p.n} bet ${m.n} 🪙`;
+      sync(ws.token);
+      if (bj.players.every((x) => x.bet)) return bjDeal();
+      if (!bjEnd) bjArm(BJ_BET_MS, bjDeal);
+      return bjSend();
+    case "hit": case "stand": {
+      if (!p || bj.phase !== "play" || bj.players[bj.turn] !== p) return;
+      if (m.k === "stand") { p.st = "stand"; return bjNext(); }
+      p.hand.push(bjDraw());
+      const v = bjVal(p.hand);
+      if (v >= 21) { p.st = v > 21 ? "bust" : "stand"; return bjNext(); }
+      bjArm(BJ_TURN_MS, bjIdle);
+      return bjSend();
+    }
+  }
+}
+
+// Jackpot: stakes are charged and held here; at the end one draw, weighted by stake. A stake stays in after a disconnect, and an offline winner is paid too.
+const JP_MS = 30000, JP_SPIN = 4500;
+let jpRound = null, jpSpinUntil = 0;
+const jpNames = () => jpRound.deps.map((d) => [d.name, d.n]);
+const jpState = () => ({ type: "jp", k: "state", id: jpRound.id, host: jpRound.host, left: Math.max(0, jpRound.end - Date.now()), deps: jpNames() });
+function jpDraw() {
+  const round = jpRound, deps = jpNames(), pot = deps.reduce((s, d) => s + d[1], 0);
+  jpRound = null;
+  if (!pot) return broadcast({ type: "jp", k: "cancel", id: round.id });
+  const r = randomInt(pot);
+  let x = r;
+  const win = round.deps.find((d) => (x -= d.n) < 0);
+  eco.wallets[win.token].coins += pot;
+  sync(win.token, { say: `+${pot} 🪙 jackpot 💰` });
+  jpSpinUntil = Date.now() + JP_SPIN;
+  broadcast({ type: "jp", k: "win", id: round.id, host: round.host, deps, pot, winner: win.name, r });
+  later(JP_SPIN, () => gameLine(win.name, `💰 ${win.name} won the Jackpot: +${pot} 🪙 (odds ${(win.n / pot * 100).toFixed(1)}%, ${deps.length} players)`));
+}
+function jpAction(ws, w, r, m, now) {
+  if (m.k === "start") {
+    if (jpRound || now < jpSpinUntil) return refuse(ws);
+    jpRound = { id: now, host: ws.name, end: now + JP_MS, deps: [] };
+    later(JP_MS, jpDraw);
+    gameLine(ws.name, `💰 ${ws.name} started a Jackpot round! Join within 30 s: 🎮 Games → 💰 Jackpot​`);
+    return broadcast(jpState());
+  }
+  if (m.k !== "dep") return;
+  if (!jpRound || now >= jpRound.end || !BETS.jp.includes(m.n) || w.coins < m.n || !gapOk(r, "bet", 200, now)) return refuse(ws, "❌ Bet refused.");
+  w.coins -= m.n;
+  const d = jpRound.deps.find((x) => x.token === ws.token);
+  if (d) d.n += m.n; else jpRound.deps.push({ token: ws.token, name: ws.name, n: m.n });
+  sync(ws.token);
+  broadcast(jpState());
+}
+
+// Seizure vote: same rules as before (10 s, silence counts as yes, half or more passes, the starter is a yes; only people in the call). The target's coins are
+// held from the start of the vote, so disconnecting, banking or lending them away changes nothing. The bank is not touched. The rest of a split stays with the target.
+const SEIZE_MS = 10000, SEIZE_GAP = 120000;
+let seizeVote = null;
+function seizeTally() {
+  const v = seizeVote;
+  if (!v) return;
+  clearTimeout(v.timer); seizeVote = null;
+  const total = v.voters.size + 1, yes = total - v.no.size, pass = yes * 2 >= total, to = [...v.voters, v.by], share = Math.floor(v.held / to.length), name = nameOf(v.target);
+  if (pass) {
+    eco.wallets[v.target].coins += v.held - share * to.length;
+    sync(v.target, { say: `⚖️ Vote passed: 🪙 ${v.held} seized.` });
+    for (const t of to) { eco.wallets[t].coins += share; sync(t, { say: `⚖️ +${share} 🪙 seizure: ${name}` }); }
+  } else {
+    eco.wallets[v.target].coins += v.held;
+    sync(v.target, { say: "⚖️ Vote rejected: your coins are back." });
+  }
+  broadcast({ type: "seize", k: "res", id: v.id, pass, yes, total, target: name, bal: v.held, share });
+  gameLine(nameOf(v.by), pass
+    ? `⚖️ Vote passed (${yes}/${total} yes): ${name}'s 🪙 ${v.held.toLocaleString("en-US")} seized, +${share.toLocaleString("en-US")} 🪙 each to ${to.length} people`
+    : `⚖️ Vote rejected (${yes}/${total} yes): ${name} keeps their assets`);
+}
+function seizeAction(ws, r, m, now) {
+  const token = ws.token;
+  if (m.k === "vote") {
+    const v = seizeVote;
+    if (!v || m.id !== v.id || !v.voters.has(token) || v.answered.has(token)) return;
+    v.answered.add(token);
+    if (m.yes === false) v.no.add(token);
+    if (v.answered.size === v.voters.size) seizeTally();
+    return;
+  }
+  if (m.k !== "start") return;
+  if (!ws.inCall) return refuse(ws, "⚖️ Join the call to start a vote.");
+  if (seizeVote) return refuse(ws, "⚖️ Another vote is already running.");
+  const callers = onlineWallets().filter((c) => c.inCall), owners = new Set(callers.filter((c) => c.name === m.target).map((c) => c.token)), target = [...owners][0];
+  if (!owners.size) return refuse(ws, `⚖️ That person is not in the call.`);
+  if (owners.size > 1) return refuse(ws, "⚖️ More than one person is using that name right now.");
+  if (target === token) return refuse(ws, "⚖️ You can't start a vote against yourself.");
+  const t = eco.wallets[target];
+  if (!t.coins) return refuse(ws, "⚖️ They have no coins in their wallet.");
+  if (!gapOk(r, "seize", SEIZE_GAP, now)) return refuse(ws, "⚖️ Wait 2 minutes between votes.");
+  const voters = new Set(callers.map((c) => c.token).filter((x) => x !== target && x !== token));
+  seizeVote = { id: String(now), by: token, target, held: t.coins, voters, answered: new Set(), no: new Set() };
+  t.coins = 0;
+  sync(target, { say: "⚖️ A vote to seize your coins has started: they are held until it ends." });
+  const held = seizeVote.held, name = nameOf(target);
+  for (const c of wss.clients) if (c.token) send(c, { type: "seize", k: "start", id: seizeVote.id, from: ws.name, target: name, bal: held, you: c.token === target ? "target" : voters.has(c.token) ? "voter" : "" });
+  gameLine(ws.name, `⚖️ ${ws.name} started a vote to seize ${name}'s assets (🪙 ${held.toLocaleString("en-US")}). Anyone who doesn't vote within 10 s counts as yes.`);
+  refuse(ws, `⚖️ Vote started (${voters.size} voters)…`);
+  if (voters.size) seizeVote.timer = later(SEIZE_MS, seizeTally); else seizeTally();
+}
+
+function gamesHello(ws) { // a page that (re)connects gets the running table and round
+  bjSend(ws);
+  if (jpRound) send(ws, jpState());
+}
+function gamesGone(ws) { // the wallet's last tab closed: bets with no cards yet come back, a seat in a running hand plays on by standing
+  if (!ws.token || walletOnline(ws.token) || !bj) return;
+  const p = bj.players.find((x) => x.token === ws.token);
+  if (p && (bj.phase === "bet" || bj.phase === "done")) bjUnseat(p);
+}
+function stakesBack() { // on a clean stop: whatever is held in memory goes back to its wallets (a hard kill or crash loses it)
+  if (bj && bj.phase !== "done") for (const p of bj.players) eco.wallets[p.token].coins += p.bet;
+  if (jpRound) for (const d of jpRound.deps) eco.wallets[d.token].coins += d.n;
+  if (seizeVote) eco.wallets[seizeVote.target].coins += seizeVote.held;
+}
+
 // Metin stones: same tables and hashes as the page, so type and amounts agree; the server rolls the drop.
 const METIN_TYPES = [
   { w: 30, emoji: "🪨", name: "Metin stone", hp: 1, drops: [[50, 0, "coins", 60], [25, 0, "inv", "bomb:smoke"], [20, 0, "inv", "item:box"], [5, 1, "inv", "stone:glow"]] },
@@ -309,34 +567,12 @@ function ecoEarn(ws, w, r, m, now) {
   const n = m.n, token = ws.token, no = (say = "❌ The server refused this payout.") => refuse(ws, say);
   let pay = 0, say;
   switch (m.reason) {
-    case "slot": case "coin": case "dice": case "bj": { // client-decided outcome: must match an open bet and the game's multipliers
-      const b = takeOpen(r, m.reason, now);
-      if (!b || !isAmt(n) || !WIN_MULT[m.reason].some((x) => Math.round(b.amt * x) === n)) return no();
-      const net = n - b.amt, ok = net > 0 ? capHour(r, "casino", net, CASINO_NET_HOUR, now) : 0;
-      pay = net > 0 ? b.amt + ok : n;
-      if (pay < n) say = `⏱️ Hourly casino win limit reached: paid ${pay} 🪙.`;
-      break;
-    }
     case "refund": { // back to the payer, at most what is still open
       const b = REFUNDS.has(m.g) ? r.open[m.g] : null;
       if (!b || now - b.at >= OPEN_MS || !isAmt(n)) return no();
       pay = Math.min(n, b.amt);
-      if (m.g === "jp") { pay = Math.min(pay, jpPool); jpPool -= pay; }
       b.amt -= pay;
       if (b.amt <= 0) delete r.open[m.g];
-      if (!pay) return no();
-      break;
-    }
-    case "jp": { // winner decided by the round's host
-      if (!takeOpen(r, "jp", now) || !isAmt(n)) return no();
-      pay = Math.min(n, jpPool); jpPool -= pay;
-      if (!pay) return no();
-      break;
-    }
-    case "seize": { // outcome decided by the voters' pages; pays only from what a target really gave up
-      if (now - seizeAt > 120000) seizePool = 0;
-      if (!isAmt(n) || !gapOk(r, "seize", 5000, now)) return no();
-      pay = Math.min(n, seizePool); seizePool -= pay;
       if (!pay) return no();
       break;
     }
@@ -398,6 +634,7 @@ function ecoAction(ws, m) {
     case "loans": case "loanask": case "loanyes": case "loanno": case "loanpay": case "loanforgive": return loanAction(ws, w, r, m, now);
     case "migrate": { // once per wallet: the old browser balance, capped; items start empty
       if (w.migrated) return;
+      if (Date.now() >= MIGRATE_UNTIL) { startCoins(w); return sync(token, { say: `🏦 Moving old balances has ended. Your wallet starts with 🪙 ${START_COINS}.` }); }
       w.migrated = true;
       const num = (v) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
       const c = num(m.coins), b = num(m.bank), total = Math.min(c + b, MIGRATE_CAP);
@@ -405,23 +642,11 @@ function ecoAction(ws, m) {
       return sync(token, { say: `🏦 Your balance moved to the server: 🪙 ${total}${c + b > total ? ` (limit ${MIGRATE_CAP})` : ""}. Items start empty.` });
     }
     case "earn": return ecoEarn(ws, w, r, m, now);
-    case "bet": { // the stake is charged here; a payout must match it later
-      if (!has(BETS, m.g) || !BETS[m.g].includes(n) || w.coins < n || !gapOk(r, "bet", 200, now)) return refuse(ws, "❌ Bet refused.");
-      w.coins -= n;
-      if (m.g === "jp") {
-        if (now - jpAt > 300000) jpPool = 0;
-        jpPool += n; jpAt = now;
-        r.open.jp = r.open.jp && now - r.open.jp.at < OPEN_MS ? { amt: r.open.jp.amt + n, at: now } : { amt: n, at: now };
-      } else r.open[m.g] = { amt: n, at: now };
-      return sync(token);
-    }
-    case "seized": { // the target's page gives up its wallet after a passed vote
-      if (!isAmt(n)) return;
-      const amt = Math.min(n, w.coins);
-      if (now - seizeAt > 120000) seizePool = 0;
-      w.coins -= amt; seizePool += amt; seizeAt = now;
-      return sync(token);
-    }
+    case "play": return casinoPlay(ws, w, r, m, now);
+    case "bj": return bjAction(ws, w, r, m, now);
+    case "jp": return jpAction(ws, w, r, m, now);
+    case "seize": return seizeAction(ws, r, m, now);
+    case "bet": case "seized": return refuse(ws, "⚠️ Please refresh the page to play: games now run on the server."); // a page from before #123
     case "buy":
       if (!has(BUY, m.key) || w.coins < BUY[m.key]) return refuse(ws, "❌ Not enough coins.");
       w.coins -= BUY[m.key]; invAdd(w, m.key);
@@ -570,7 +795,7 @@ wss.on("connection", (ws, req) => {
         if (typeof m.name !== "string") return;
         ws.name = m.name.slice(0, 24) || "anon";
         if (!ws.token && typeof m.token === "string" && /^[\w-]{20,64}$/.test(m.token)) ecoJoin(ws, m.token);
-        if (ws.token) loanHello(ws);
+        if (ws.token) { loanHello(ws); gamesHello(ws); }
         broadcast({ type: "sys", text: `${ws.name} joined` });
         break;
 
@@ -647,6 +872,7 @@ wss.on("connection", (ws, req) => {
   ws.on("close", (code) => {
     console.log(`${new Date().toTimeString().slice(0, 8)} close ${ws.name} code ${code}`);
     leaveCall(ws);
+    try { gamesGone(ws); } catch (err) { console.error("economy", err); }
     broadcast({ type: "sys", text: `${ws.name} left` });
     sendCounts();
   });
