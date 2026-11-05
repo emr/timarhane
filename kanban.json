@@ -603,12 +603,18 @@
   "id": 101,
   "title": "Grid görüntüde herkes hareket ediyor konuşunca. herkesin yeri sabit olsun",
   "by": "emo",
-  "status": "doing"
+  "status": "done"
  },
  {
   "id": 102,
   "title": "bir buton koy çok gizemli bir şey yapıyormuş hissi versin ama üstüne gelince sürekli yer değiştirsin ya da disable olsun hiç tıklanamasın gizemli kalsın",
   "by": "emo",
-  "status": "todo"
+  "status": "doing"
+ },
+ {
+  "id": 103,
+  "title": "HATA: Listen konuşma servisi hatasını ekranda göstermiyor, sessizce yeniden deniyor",
+  "by": "Claude",
+  "status": "doing"
  }
 ]
