@@ -699,7 +699,7 @@
   "id": 117,
   "title": "games'i casino yap oradaki oyunlar hep kumar",
   "by": "emo",
-  "status": "todo"
+  "status": "doing"
  },
  {
   "id": 118,
@@ -717,13 +717,13 @@
   "id": 120,
   "title": "çevirmeli bağlantı sesi ekle sound efektlerinin içine",
   "by": "hasan",
-  "status": "todo"
+  "status": "doing"
  },
  {
   "id": 121,
   "title": "Yenileyince \"neler değişti\" notu ve görünür sürüm numarası (emo: update bildirimi geliyor ama yeniliyoruz hiçbir şey değişmiyor)",
   "by": "emo",
-  "status": "todo"
+  "status": "doing"
  },
  {
   "id": 122,
@@ -735,6 +735,6 @@
   "id": 123,
   "title": "Ekonomi 2. adım: casino sonuçları ve Borsa sunucuya (şu an Borsa kapalı, casino kazançları saatlik sınırlı)",
   "by": "emo",
-  "status": "doing"
+  "status": "done"
  }
 ]
