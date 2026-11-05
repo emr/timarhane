@@ -574,5 +574,11 @@
   "title": "jam'e kafa sallayan papağan koy tempo ile aynı anda sallansın kafası",
   "by": "emo",
   "status": "doing"
+ },
+ {
+  "id": 97,
+  "title": "jam uygulamasına öyle bir özellik koy ki bizim yaptığımızı daha polished hale getirip alternatifler olarak versin, orjinali de korusun, ux'i iyi düşün",
+  "by": "hasan",
+  "status": "todo"
  }
 ]
