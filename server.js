@@ -1,10 +1,12 @@
 import http from "node:http";
 import { readFile } from "node:fs/promises";
+import { readFileSync, writeFileSync, renameSync, existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 
+const MIGRATE_CAP = 10000; // the most a browser's old localStorage balance can carry over to the server (kanban #122)
 const PORT = Number(process.env.PORT) || 8080;
 const HOST = "127.0.0.1"; // only reachable locally; the tunnel forwards to it
 
@@ -110,6 +112,340 @@ function brawlClean(m) {
   return o;
 }
 
+// ---- Economy (kanban #122): the server is the only source of truth for coins, items and bank. ----
+// A wallet is keyed by a secret token the browser made and sends in hello; tokens are never broadcast.
+// Step 1: casino outcomes are still decided by clients, so their payouts are only capped here by bet and rate.
+const ECONOMY_FILE = fileURLToPath(new URL("./economy.json", import.meta.url));
+const KANBAN_FILE = fileURLToPath(new URL("./kanban.json", import.meta.url));
+const eco = existsSync(ECONOMY_FILE) ? JSON.parse(readFileSync(ECONOMY_FILE, "utf8")) : { wallets: {} }; // a corrupt file stops the start instead of wiping everyone
+const doneCards = () => { try { return JSON.parse(readFileSync(KANBAN_FILE, "utf8")).filter((c) => c.status === "done"); } catch { return []; } };
+eco.paidCards ??= doneCards().map((c) => c.id); // cards finished before the ledger existed were already paid in the browsers
+let saveTimer = null;
+function saveNow() {
+  clearTimeout(saveTimer); saveTimer = null;
+  try { writeFileSync(`${ECONOMY_FILE}.tmp`, JSON.stringify(eco)); renameSync(`${ECONOMY_FILE}.tmp`, ECONOMY_FILE); }
+  catch (err) { console.error("economy save failed", err); }
+}
+const save = () => { saveTimer ??= setTimeout(saveNow, 500); };
+for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sig, () => { if (saveTimer) saveNow(); process.exit(0); });
+
+const GIFTS = { rose: ["🌹", "Rose", 50], tea: ["☕", "Tea", 100], lokum: ["🍬", "Turkish delight", 200], diamond: ["💎", "Diamond", 1500], rocket: ["🚀", "Rocket", 3000] };
+const JUKE_PRICE = 5, JUKE_STOP = 10, MSG_EARN = 15, MSG_GAP = 5000, MOTHERLODE = 500, MOTHERLODE_GAP = 3600000, CARD_EARN = 500, BRAWL_PRIZE = 30;
+const BUY = { "bomb:smoke": 200, "bomb:flash": 300, "bomb:fart": 150, "bomb:atom": 3000, "bomb:tornado": 800, rapid: 1500, "item:rainbow": 500, "item:pin": 400, "item:shield": 1000, "item:box": 300 };
+const SELL = { "stone:fire": 150, "stone:ice": 150, "stone:shadow": 200, "stone:gold": 400, "stone:relic": 1500 };
+for (const [id, [, , price]] of Object.entries(GIFTS)) { SELL[`gift:${id}`] = Math.floor(price * 0.5); SELL[`giftall:${id}`] = Math.floor(price * 0.1); } // resale never creates coins
+const GIFT_ALL_MAX = 9; // 10% each, so more than 9 receivers would create coins
+const BETS = { slot: [10, 50, 100], coin: [10, 50, 100], dice: [10, 50, 100], bj: [10, 50, 100], jp: [10, 50, 100, 500] };
+const WIN_MULT = { slot: [1, 15, 40], coin: [1.9], dice: [1.9, 5.7], bj: [1, 2, 2.5] };
+const REFUNDS = new Set(["bj", "jp", "juke", "jukestop"]);
+const OPEN_MS = 600000, CASINO_NET_HOUR = 6000, METIN_HOUR = 6000, BRAWL_GAP = 60000, BRAWL_HOUR = 300, NEW_WALLETS_PER_IP = 5;
+const BANK_TERMS = [{ min: 5, rate: 0.03 }, { min: 15, rate: 0.10 }, { min: 60, rate: 0.45 }], BANK_MAX_LOCKED = 3000, BANK_MAX_TERMS = 20;
+
+const has = (o, k) => typeof k === "string" && Object.hasOwn(o, k);
+const isAmt = (n) => Number.isSafeInteger(n) && n > 0 && n <= 1e9;
+const walletMsg = (w, extra) => ({ type: "wallet", coins: w.coins, inv: w.inv, bank: w.bank, terms: w.terms, pin: !!w.pin, needMigrate: !w.migrated, ...extra });
+function sync(token, extra) { // the new state to every tab of this wallet
+  const w = eco.wallets[token];
+  for (const c of wss.clients) if (c.token === token) send(c, walletMsg(w, extra));
+  save();
+}
+const refuse = (ws, say) => send(ws, walletMsg(eco.wallets[ws.token], say ? { say } : {})); // also undoes the page's optimistic display
+const invAdd = (w, key) => { w.inv[key] = (w.inv[key] || 0) + 1; };
+function invTake(w, key) {
+  if (!(w.inv[key] > 0)) return false;
+  if (--w.inv[key] <= 0) delete w.inv[key];
+  return true;
+}
+const runtime = new Map(); // per token, memory only: open bets and rate limits
+function rt(token) {
+  if (!runtime.has(token)) runtime.set(token, { open: {}, gap: {}, hour: {} });
+  return runtime.get(token);
+}
+function gapOk(r, key, ms, now) {
+  if (now - (r.gap[key] || 0) < ms) return false;
+  r.gap[key] = now; return true;
+}
+function capHour(r, key, n, cap, now) { // how much of n still fits in this hour's cap
+  let h = r.hour[key];
+  if (!h || now - h.t >= 3600000) h = r.hour[key] = { t: now, sum: 0 };
+  const ok = Math.max(0, Math.min(n, cap - h.sum));
+  h.sum += ok; return ok;
+}
+function takeOpen(r, g, now) {
+  const b = r.open[g];
+  delete r.open[g];
+  return b && now - b.at < OPEN_MS ? b : null;
+}
+// Jackpot and seizure are zero-sum: payouts come only out of what was really paid in, so they can move coins but not create them.
+let jpPool = 0, jpAt = 0, seizePool = 0, seizeAt = 0;
+
+// Who may be exempt: the local bot only. The tunnel also arrives from localhost, but always with a cf-connecting-ip header.
+const isBot = (ws) => !ws.token && ws.local && ws.name === "Claude (AI)";
+const newWallets = new Map(); // ip -> creation times (memory only)
+function ecoJoin(ws, token) {
+  if (!eco.wallets[token]) {
+    if (!ws.local) { // every wallet can claim a migration, so don't let one connection make them without end
+      const now = Date.now(), list = (newWallets.get(ws.ip) || []).filter((t) => now - t < 86400000);
+      newWallets.set(ws.ip, list);
+      if (list.length >= NEW_WALLETS_PER_IP) return send(ws, { type: "wallet", denied: "⚠️ Too many new wallets from this connection today. Use the browser you used before." });
+      list.push(now);
+    }
+    eco.wallets[token] = { coins: 0, inv: {}, bank: 0, terms: [], pin: 0, motherAt: 0, migrated: false };
+    save();
+  }
+  ws.token = token;
+  send(ws, walletMsg(eco.wallets[token]));
+}
+
+// Metin stones: same tables and hashes as the page, so type and amounts agree; the server rolls the drop.
+const METIN_TYPES = [
+  { w: 30, emoji: "🪨", name: "Metin stone", hp: 1, drops: [[50, 0, "coins", 60], [25, 0, "inv", "bomb:smoke"], [20, 0, "inv", "item:box"], [5, 1, "inv", "stone:glow"]] },
+  { w: 20, emoji: "🔥", name: "Stone of Fire", hp: 1, drops: [[40, 0, "inv", "stone:fire"], [25, 0, "coins", 80], [20, 0, "inv", "bomb:flash"], [8, 1, "inv", "item:rainbow"], [7, 1, "inv", "stone:glow"]] },
+  { w: 20, emoji: "❄️", name: "Stone of Ice", hp: 1.2, drops: [[40, 0, "inv", "stone:ice"], [25, 0, "coins", 80], [20, 0, "inv", "bomb:smoke"], [10, 1, "inv", "item:shield"], [5, 1, "inv", "stone:glow"]] },
+  { w: 15, emoji: "🌑", name: "Stone of Shadow", hp: 1.3, drops: [[40, 0, "inv", "stone:shadow"], [25, 0, "inv", "bomb:fart"], [20, 0, "inv", "item:box"], [10, 1, "wst", 5], [5, 1, "inv", "stone:glow"]] },
+  { w: 10, emoji: "💰", name: "Stone of Gold", hp: 1, hit: 4, bonus: 150, drops: [[50, 0, "coins", 300], [30, 0, "inv", "stone:gold"], [12, 0, "inv", "item:box"], [8, 1, "wst", 10]] },
+  { w: 5, emoji: "🗿", name: "Ancient Stone", hp: 2.5, bonus: 200, drops: [[20, 0, "coins", 500], [20, 0, "inv", "item:shield"], [15, 0, "inv", "item:rainbow"], [25, 1, "inv", "stone:relic"], [20, 1, "wst", 20], [20, 1, "inv", "stone:glow"]] },
+];
+const METIN_HP = 300, METIN_HIT = 2, METIN_BONUS = 50, METIN_EVERY = 300000, METIN_CD = 60000, STONE_MS = 90000; // 60 s life plus clock skew
+const metinHash = (str) => { let h = 2166136261; for (const ch of str) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0; return h; };
+const metinRng = (seed) => { let s = seed % 2147483647 || 1; return () => (s = s * 16807 % 2147483647) / 2147483647; };
+function metinPick(list, x, wt) { let t = list.reduce((a, e) => a + wt(e), 0) * x; for (const e of list) if ((t -= wt(e)) < 0) return e; return list[list.length - 1]; }
+const stones = new Map(); // live stone id -> { type, max, lastPaid, by: { token: { hits, loot } } }
+let metinCmdAt = 0;
+const stoneCmds = new Set();
+function stoneGet(id, now) {
+  const seed = Number(id);
+  if (typeof id !== "string" || !Number.isSafeInteger(seed) || seed <= 0 || String(seed) !== id || Math.abs(now - seed) > STONE_MS) return null;
+  if (seed % METIN_EVERY !== 0 && !stoneCmds.has(id)) return null; // every 5 min by the clock, or dropped by a /metin the server relayed
+  if (!stones.has(id)) {
+    for (const k of stones.keys()) if (now - Number(k) > STONE_MS) stones.delete(k);
+    const r = metinRng(seed); r(); r();
+    const base = METIN_HP + Math.floor(r() * 5) * 20, type = metinPick(METIN_TYPES, metinRng(metinHash("type:" + seed))(), (e) => e.w);
+    stones.set(id, { type, max: Math.round(base * type.hp), lastPaid: false, by: {} });
+  }
+  return stones.get(id);
+}
+
+function ecoEarn(ws, w, r, m, now) {
+  const n = m.n, token = ws.token, no = (say = "❌ The server refused this payout.") => refuse(ws, say);
+  let pay = 0, say;
+  switch (m.reason) {
+    case "slot": case "coin": case "dice": case "bj": { // client-decided outcome: must match an open bet and the game's multipliers
+      const b = takeOpen(r, m.reason, now);
+      if (!b || !isAmt(n) || !WIN_MULT[m.reason].some((x) => Math.round(b.amt * x) === n)) return no();
+      const net = n - b.amt, ok = net > 0 ? capHour(r, "casino", net, CASINO_NET_HOUR, now) : 0;
+      pay = net > 0 ? b.amt + ok : n;
+      if (pay < n) say = `⏱️ Hourly casino win limit reached: paid ${pay} 🪙.`;
+      break;
+    }
+    case "refund": { // back to the payer, at most what is still open
+      const b = REFUNDS.has(m.g) ? r.open[m.g] : null;
+      if (!b || now - b.at >= OPEN_MS || !isAmt(n)) return no();
+      pay = Math.min(n, b.amt);
+      if (m.g === "jp") { pay = Math.min(pay, jpPool); jpPool -= pay; }
+      b.amt -= pay;
+      if (b.amt <= 0) delete r.open[m.g];
+      if (!pay) return no();
+      break;
+    }
+    case "jp": { // winner decided by the round's host
+      if (!takeOpen(r, "jp", now) || !isAmt(n)) return no();
+      pay = Math.min(n, jpPool); jpPool -= pay;
+      if (!pay) return no();
+      break;
+    }
+    case "seize": { // outcome decided by the voters' pages; pays only from what a target really gave up
+      if (now - seizeAt > 120000) seizePool = 0;
+      if (!isAmt(n) || !gapOk(r, "seize", 5000, now)) return no();
+      pay = Math.min(n, seizePool); seizePool -= pay;
+      if (!pay) return no();
+      break;
+    }
+    case "brawl":
+      if (!gapOk(r, "brawl", BRAWL_GAP, now)) return no();
+      pay = capHour(r, "brawl", BRAWL_PRIZE, BRAWL_HOUR, now);
+      if (!pay) return no();
+      break;
+    case "motherlode": {
+      const wait = w.motherAt + MOTHERLODE_GAP - now;
+      if (wait > 0) return no(`⏱️ Wait ${Math.floor(wait / 60000)} min ${Math.ceil(wait % 60000 / 1000)} s more for /motherlode`);
+      w.motherAt = now; pay = MOTHERLODE; say = `+${pay} 🪙 motherlode`;
+      break;
+    }
+    case "card": { // once per card ever, to the name on the card
+      const c = doneCards().find((x) => x.id === m.id);
+      if (!c || c.by !== ws.name || eco.paidCards.includes(c.id)) return;
+      eco.paidCards.push(c.id); pay = CARD_EARN; say = `+${pay} 🪙 card done: #${c.id}`;
+      break;
+    }
+    case "hit": case "lasthit": case "loot": {
+      const st = stoneGet(m.id, now);
+      if (!st) return refuse(ws);
+      const me = (st.by[token] ??= { hits: 0, loot: false });
+      if (m.reason === "hit") { // a page can't hit faster than a person clicks, nor more often than one person alone could break the stone
+        if (!gapOk(r, "hit", 50, now) || me.hits >= Math.ceil(st.max / 5)) return refuse(ws);
+        me.hits++;
+        pay = capHour(r, "metin", st.type.hit || METIN_HIT, METIN_HOUR, now);
+      } else if (m.reason === "lasthit") {
+        if (!me.hits || st.lastPaid) return refuse(ws);
+        st.lastPaid = true;
+        pay = capHour(r, "metin", st.type.bonus || METIN_BONUS, METIN_HOUR, now);
+      } else {
+        if (!me.hits || me.loot) return refuse(ws);
+        me.loot = true;
+        const rng = metinRng(metinHash(m.id + ":" + token)), boost = 1 + 3 * Math.min(1, me.hits * 8.5 / st.max);
+        rng();
+        const [, , kind, val] = metinPick(st.type.drops, rng(), (e) => e[0] * (e[1] ? boost : 1));
+        if (kind === "coins") pay = capHour(r, "metin", val, METIN_HOUR, now);
+        else if (kind === "inv") invAdd(w, val);
+        w.coins += pay;
+        return sync(token, { loot: { kind, val, emoji: st.type.emoji, name: st.type.name } });
+      }
+      break;
+    }
+    default: return no();
+  }
+  w.coins += pay;
+  sync(token, say ? { say } : {});
+}
+
+function ecoAction(ws, m) {
+  if (!ws.token) return;
+  const now = Date.now();
+  if (now - (ws.ecoWin || 0) >= 1000) { ws.ecoWin = now; ws.ecoN = 0; }
+  if (++ws.ecoN > 40) return;
+  const token = ws.token, w = eco.wallets[token], r = rt(token), n = m.n;
+  switch (m.a) {
+    case "migrate": { // once per wallet: the old browser balance, capped; items start empty
+      if (w.migrated) return;
+      w.migrated = true;
+      const num = (v) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
+      const c = num(m.coins), b = num(m.bank), total = Math.min(c + b, MIGRATE_CAP);
+      w.bank = Math.min(b, total); w.coins += total - w.bank;
+      return sync(token, { say: `🏦 Your balance moved to the server: 🪙 ${total}${c + b > total ? ` (limit ${MIGRATE_CAP})` : ""}. Items start empty.` });
+    }
+    case "earn": return ecoEarn(ws, w, r, m, now);
+    case "bet": { // the stake is charged here; a payout must match it later
+      if (!has(BETS, m.g) || !BETS[m.g].includes(n) || w.coins < n || !gapOk(r, "bet", 200, now)) return refuse(ws, "❌ Bet refused.");
+      w.coins -= n;
+      if (m.g === "jp") {
+        if (now - jpAt > 300000) jpPool = 0;
+        jpPool += n; jpAt = now;
+        r.open.jp = r.open.jp && now - r.open.jp.at < OPEN_MS ? { amt: r.open.jp.amt + n, at: now } : { amt: n, at: now };
+      } else r.open[m.g] = { amt: n, at: now };
+      return sync(token);
+    }
+    case "seized": { // the target's page gives up its wallet after a passed vote
+      if (!isAmt(n)) return;
+      const amt = Math.min(n, w.coins);
+      if (now - seizeAt > 120000) seizePool = 0;
+      w.coins -= amt; seizePool += amt; seizeAt = now;
+      return sync(token);
+    }
+    case "buy":
+      if (!has(BUY, m.key) || w.coins < BUY[m.key]) return refuse(ws, "❌ Not enough coins.");
+      w.coins -= BUY[m.key]; invAdd(w, m.key);
+      return sync(token);
+    case "sell":
+      if (!has(SELL, m.key) || !invTake(w, m.key)) return refuse(ws, "❌ You don't have that item.");
+      w.coins += SELL[m.key];
+      return sync(token);
+    case "use": { // items whose effect isn't a chat marker
+      if (m.key === "item:pin" && w.pin) return refuse(ws);
+      if (!["item:shield", "item:pin", "item:box"].includes(m.key) || !invTake(w, m.key)) return refuse(ws, "❌ You don't have that item.");
+      if (m.key === "item:pin") w.pin = 1;
+      if (m.key !== "item:box") return sync(token);
+      const win = Math.floor(Math.random() ** 2 * 3 * BUY["item:box"]);
+      w.coins += win;
+      return sync(token, { say: win ? `+${win} 🪙 🎁 mystery box` : "🎁 The mystery box was empty 😅" });
+    }
+    case "dep":
+      if (!isAmt(n) || n > w.coins) return refuse(ws, "❌ Not enough coins.");
+      w.coins -= n; w.bank += n;
+      return sync(token);
+    case "wd":
+      if (!isAmt(n) || n > w.bank) return refuse(ws, "❌ Not enough in the bank.");
+      w.bank -= n; w.coins += n;
+      return sync(token);
+    case "lock": {
+      const t = Number.isInteger(m.term) ? BANK_TERMS[m.term] : null, act = w.terms.filter((x) => !x.done);
+      if (!t || !isAmt(n) || n > w.bank || act.length >= BANK_MAX_TERMS || act.reduce((s, x) => s + x.amt, 0) + n > BANK_MAX_LOCKED) return refuse(ws, "❌ Term deposit refused.");
+      w.bank -= n;
+      w.terms = act.concat(w.terms.filter((x) => x.done).slice(-10));
+      w.terms.push({ id: `${now}-${randomUUID().slice(0, 4)}`, amt: n, min: t.min, rate: t.rate, start: now, end: now + t.min * 60000 });
+      return sync(token);
+    }
+    case "early": {
+      const t = w.terms.find((x) => x.id === m.id && !x.done);
+      if (!t) return refuse(ws);
+      t.done = "early"; t.paid = t.amt; w.bank += t.amt;
+      return sync(token);
+    }
+  }
+}
+setInterval(() => { // term deposits mature by the clock, online or not
+  const now = Date.now();
+  for (const [token, w] of Object.entries(eco.wallets)) {
+    let paid = 0;
+    for (const t of w.terms) if (!t.done && now >= t.end) { t.done = "matured"; t.paid = t.amt + Math.floor(t.amt * t.rate); paid += t.paid; }
+    if (!paid) continue;
+    w.terms = w.terms.filter((t) => !t.done || now - t.end < 86400000);
+    w.bank += paid;
+    sync(token, { say: `🏛️ Term deposit matured: +${paid} 🪙 to your bank` });
+  }
+}, 5000);
+
+// A chat message may carry one hidden marker. Free markers pass; paid ones are charged here, before the relay. Returns a refusal text or null.
+const MARK = "⁣", FREE_MARK = /^(sfx:\w+|nudge|share:(on|off)|img|listen:(on|off)|voice)$/;
+const REFRESH = "⚠️ Refused: please refresh the page (coins and items now live on the server).";
+function chatCharge(ws, text) {
+  if (isBot(ws)) return null; // plain text, kb, announce and its jukebox songs: nothing to charge
+  const i = text.indexOf(MARK);
+  if (i < 0) return null;
+  const mark = text.slice(i + 1);
+  if (mark.includes(MARK)) return "❌ Refused: bad message.";
+  if (FREE_MARK.test(mark)) return null;
+  if (!ws.token) return REFRESH;
+  const w = eco.wallets[ws.token], r = rt(ws.token), now = Date.now(), poor = "❌ Refused: not enough coins.", noItem = "❌ Refused: you don't have that item.";
+  let x;
+  if (mark === "game" || /^juke-fail:\d{1,16}$/.test(mark)) return null; // no value: same as typing the text
+  if (mark.startsWith("ex:")) return "❌ The exchange is paused while the economy moves to the server.";
+  if ((x = /^gift:(\w+):(.*)$/.exec(mark))) {
+    if (!has(GIFTS, x[1])) return "❌ Refused: unknown gift.";
+    const [emoji, label, price] = GIFTS[x[1]], to = x[2], all = to === "everyone";
+    if (w.coins < price) return poor;
+    w.coins -= price;
+    const got = new Set();
+    for (const c of wss.clients) if (c.token && c.token !== ws.token && (all || c.name === to)) got.add(c.token);
+    for (const t of [...got].slice(0, all ? GIFT_ALL_MAX : 1)) {
+      invAdd(eco.wallets[t], `${all ? "giftall" : "gift"}:${x[1]}`);
+      sync(t, { say: `🎒 ${emoji} ${label} from ${ws.name} added to your inventory` });
+    }
+  } else if (/^juke:[\w-]{11}:\d{1,16}$/.test(mark)) {
+    if (w.coins < JUKE_PRICE) return poor;
+    w.coins -= JUKE_PRICE; r.open.juke = { amt: JUKE_PRICE, at: now };
+  } else if (mark === "juke-stop") {
+    if (w.coins < JUKE_STOP) return poor;
+    w.coins -= JUKE_STOP; r.open.jukestop = { amt: JUKE_STOP, at: now };
+  } else if ((x = /^bomb:(\w+):(.*)$/.exec(mark))) { if (!invTake(w, `bomb:${x[1]}`)) return noItem; }
+  else if (/^rapid:.*$/.test(mark)) { if (!invTake(w, "rapid")) return noItem; }
+  else if (mark === "rainbow") { if (!invTake(w, "item:rainbow")) return noItem; }
+  else if (mark === "glow") { if (!invTake(w, "stone:glow")) return noItem; }
+  else if (mark === "pin") { if (!w.pin) return noItem; w.pin = 0; }
+  else return "❌ Refused: unknown marker.";
+  sync(ws.token);
+  return null;
+}
+function chatRelayed(ws, text, at) { // after a message went out: message coins, and a /metin stone the page will drop
+  if (text.trim() === "/metin" && at - metinCmdAt >= METIN_CD) {
+    metinCmdAt = at; stoneCmds.add(String(at));
+    if (stoneCmds.size > 20) stoneCmds.delete(stoneCmds.values().next().value);
+  }
+  if (!ws.token || text.includes(MARK) || text.trim().startsWith("/") || !gapOk(rt(ws.token), "msg", MSG_GAP, at)) return;
+  eco.wallets[ws.token].coins += MSG_EARN;
+  sync(ws.token, { say: `+${MSG_EARN} 🪙 message` });
+}
+
 function leaveCall(ws) {
   if (!ws.inCall) return;
   ws.inCall = false;
@@ -133,7 +469,9 @@ const pinger = setInterval(() => {
 wss.on("close", () => clearInterval(pinger));
 server.on("close", () => clearInterval(pinger));
 
-wss.on("connection", (ws) => {
+wss.on("connection", (ws, req) => {
+  ws.ip = req.headers["cf-connecting-ip"] || "";
+  ws.local = !ws.ip && /^(::ffff:)?127\.0\.0\.1$|^::1$/.test(req.socket.remoteAddress || "");
   ws.isAlive = true;
   ws.on("pong", () => { ws.isAlive = true; });
   ws.id = randomUUID();
@@ -150,12 +488,21 @@ wss.on("connection", (ws) => {
       case "hello":
         if (typeof m.name !== "string") return;
         ws.name = m.name.slice(0, 24) || "anon";
+        if (!ws.token && typeof m.token === "string" && /^[\w-]{20,64}$/.test(m.token)) ecoJoin(ws, m.token);
         broadcast({ type: "sys", text: `${ws.name} joined` });
         break;
 
-      case "chat":
+      case "chat": {
         if (typeof m.text !== "string" || !m.text.trim()) return;
-        broadcast({ type: "chat", from: ws.name, text: m.text.slice(0, 1000), at: Date.now() });
+        const text = m.text.slice(0, 1000), no = chatCharge(ws, text), at = Date.now();
+        if (no) return ws.token ? refuse(ws, no) : send(ws, { type: "sys", text: no });
+        broadcast({ type: "chat", from: ws.name, text, at });
+        chatRelayed(ws, text, at);
+        break;
+      }
+
+      case "eco":
+        try { ecoAction(ws, m); } catch (err) { console.error("economy", err); }
         break;
 
       case "jam":

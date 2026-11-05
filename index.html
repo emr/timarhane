@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.82">
+<meta name="app-version" content="2026-10-30.83">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tımarhane</title>
 <style>
@@ -1455,11 +1455,13 @@
     ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
     ws.onopen = () => {
       statusEl.textContent = "connected";
-      send({ type: "hello", name });
+      send({ type: "hello", name, token: ecoToken });
+      ecoWatch();
       joinBtn.disabled = false;
       if (!inCall && !kickedOut) joinCall(); // everyone joins the call as soon as the page opens
     };
     ws.onclose = () => {
+      ecoReady = false;
       leaveCall(false); // the server drops call membership with the socket
       listenWho.clear(); // can't see markers or "left" while disconnected
       joinBtn.disabled = true;
@@ -1472,6 +1474,9 @@
       switch (m.type) {
         case "chat":
           renderChat(m, true);
+          break;
+        case "wallet":
+          ecoApply(m);
           break;
         case "sys": {
           add([document.createTextNode(m.text)], "sys");
@@ -1566,13 +1571,46 @@
   }));
   $("giftBtn").onclick = () => { renderPeople(); $("giftPanel").hidden = !$("giftPanel").hidden; };
 
-  // ---- coins + market: balance lives in this browser only (localStorage), honor system ----
-  let coins = Number(localStorage.getItem("coins") ?? 1000);
+  // ---- coins + market (kanban #122): the server keeps coins, items and bank per secret token (made here, sent only in hello).
+  // The page shows what the server sends ("wallet" messages). Its own changes below are only a preview until the next wallet message.
+  // Old localStorage balances are read once for the migration report and never written again. ----
+  const ecoToken = localStorage.getItem("ecoToken") || [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  localStorage.setItem("ecoToken", ecoToken);
+  let coins = 0, ecoReady = false, ecoLoaded = false, ecoWarned = false, ecoTimer = 0, ecoCards = [], wallet = { inv: {}, bank: 0, terms: [], pin: false };
+  const eco = (o) => send({ type: "eco", ...o });
+  function ecoWatch() { // no wallet from the server: it hasn't been updated yet. Nothing can be spent and nothing is lost.
+    clearTimeout(ecoTimer);
+    ecoTimer = setTimeout(() => {
+      if (ecoReady || ws?.readyState !== 1) return;
+      if (!ecoWarned) add([document.createTextNode("⚠️ Server update needed: coins and items are paused until the server is updated. Nothing is lost.")], "sys");
+      ecoWarned = true;
+    }, 6000);
+  }
+  function ecoMigrate() { // what this browser had before: wallet + open buy orders, bank + active term deposits. The server caps it and takes it once.
+    const num = (k) => Math.max(0, Number(localStorage.getItem(k)) || 0), json = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+    let c = localStorage.getItem("coins") === null ? 1000 : num("coins"), b = num("bank");
+    for (const t of Object.values(json("bankTerms", []))) if (!t?.done) b += Number(t?.amt) || 0;
+    for (const o of Object.values(json("exMine", {}))) if (o?.side === "b" && !o.lost) c += (Number(o.px) * Number(o.left)) || 0;
+    eco({ a: "migrate", coins: c, bank: b });
+  }
+  function ecoApply(m) {
+    clearTimeout(ecoTimer);
+    if (m.denied) { ecoReady = false; return add([document.createTextNode(m.denied)], "sys"); }
+    if (ecoWarned) add([document.createTextNode("✅ Coins and items are back.")], "sys");
+    ecoReady = true; ecoWarned = false;
+    coins = m.coins; wallet = { inv: m.inv, bank: m.bank, terms: m.terms, pin: m.pin };
+    paintCoins(); paintInv(); paintBank();
+    if (m.needMigrate) ecoMigrate();
+    if (m.say) add([document.createTextNode(m.say)], "sys");
+    if (m.loot) metinLootShow(m.loot);
+    if (!ecoLoaded) { ecoLoaded = true; payDoneCards(ecoCards); if (bjMine) bjRefund(); } // reloaded with an open bet: that round can't be followed any more
+  }
   const paintCoins = () => {
-    $("coins").textContent = `🪙 ${coins}`;
+    const shown = ecoReady ? coins : "…";
+    $("coins").textContent = `🪙 ${shown}`;
     paintMe();
-    if ($("mCoins")) $("mCoins").textContent = `🪙 ${coins}`;
-    if ($("gCoins")) $("gCoins").textContent = `🪙 ${coins}`;
+    if ($("mCoins")) $("mCoins").textContent = `🪙 ${shown}`;
+    if ($("gCoins")) $("gCoins").textContent = `🪙 ${shown}`;
     document.querySelectorAll(".mcard button[data-cost], .gbet[data-cost]").forEach((b) => { b.disabled = coins < Number(b.dataset.cost); });
   };
   function mcard(emoji, label, cost, onBuy, buyText) {
@@ -1584,39 +1622,36 @@
     return c;
   }
   function spend(n) {
+    if (!ecoReady) { alert("Coins aren't available right now: not connected, or the server needs an update."); return false; }
     if (coins < n) { alert(`Not enough coins (${coins}).`); return false; }
-    coins -= n; localStorage.setItem("coins", coins); paintCoins(); return true;
+    coins -= n; paintCoins(); return true;
+  }
+  function betOn(g, n) { // a stake: charged by the server, later payouts must match it
+    if (!spend(n)) return false;
+    eco({ a: "bet", g, n }); return true;
   }
   paintCoins();
   // ---- earning: per chat message (rate limited), interest while open, per finished kanban card, /motherlode.
-  // All per browser in localStorage, honor system. Tune the numbers here (the 🪙 help popup reads them too). ----
+  // The server decides all of it; these numbers are for display. Tune them in server.js too (the 🪙 help popup reads them too). ----
   const MSG_EARN = 15, MSG_EARN_GAP = 5000;                       // +15 per real message, at most once per 5 s
   // Interest: none on the wallet or the plain bank balance; only 🏛️ Bank term deposits pay it (kanban #71).
   const BANK_TERMS = [{ min: 5, rate: 0.03 }, { min: 15, rate: 0.10 }, { min: 60, rate: 0.45 }]; // term (minutes) → interest paid at maturity
   const BANK_MAX_LOCKED = 3000; // at most this much principal in active term deposits at once
   const CARD_EARN = 500, MOTHERLODE = 500, MOTHERLODE_GAP = 3600000; // per finished kanban card of yours; /motherlode once per hour
   function motherlode(now = Date.now()) {
-    const wait = Number(localStorage.getItem("motherlodeAt") || 0) + MOTHERLODE_GAP - now;
-    if (wait > 0) return add([document.createTextNode(`⏱️ Wait ${Math.floor(wait / 60000)} min ${Math.ceil(wait % 60000 / 1000)} s more for /motherlode`)], "sys"), false;
-    localStorage.setItem("motherlodeAt", now); earn(MOTHERLODE, "motherlode"); return true;
+    eco({ a: "earn", reason: "motherlode" }); return true;
   }
-  function earn(n, why) {
-    coins = Number(localStorage.getItem("coins") ?? coins) + n; // re-read: another tab may have changed it
-    localStorage.setItem("coins", coins); paintCoins();
+  function earn(n, why, reason, more) { // a request with a reason: the server checks it, and its next wallet message corrects this preview if refused
+    if (!ecoReady) return;
+    coins += n; paintCoins();
     add([document.createTextNode(`+${n} 🪙 ${why}`)], "sys");
+    eco({ a: "earn", reason, n, ...more });
   }
-  function earnForMessage(now = Date.now()) {
-    if (now - Number(localStorage.getItem("coinMsgAt") || 0) < MSG_EARN_GAP) return false;
-    localStorage.setItem("coinMsgAt", now); earn(MSG_EARN, "message"); return true;
-  }
+  const cardsAsked = new Set();
   function payDoneCards(list) {
-    const raw = localStorage.getItem("coinPaidCards"), paid = new Set(raw ? JSON.parse(raw) : []);
-    for (const c of list) {
-      if (c.status !== "done" || paid.has(c.id)) continue;
-      paid.add(c.id);
-      if (raw && c.by === name) earn(CARD_EARN, `card done: #${c.id}`); // first load ever: just mark them paid
-    }
-    localStorage.setItem("coinPaidCards", JSON.stringify([...paid]));
+    ecoCards = list;
+    if (!ecoReady) return;
+    for (const c of list) if (c.status === "done" && c.by === name && !cardsAsked.has(c.id)) { cardsAsked.add(c.id); eco({ a: "earn", reason: "card", id: c.id }); }
   }
   const BOMBS = {
     smoke: { emoji: "💨", name: "Smoke bomb", coins: 200, ms: 5000 },
@@ -1710,13 +1745,14 @@
   let myLastBomb = 0, myRapidUntil = 0;
   // ---- 🎒 inventory (kanban #73): market "Buy" pays and stores the item (localStorage "inv": {key: count}); "Use" fires the effect ----
   const INV = {}; // key -> { emoji, name, use() -> true if used }
-  const invGet = () => { try { return JSON.parse(localStorage.getItem("inv") || "{}"); } catch { return {}; } };
-  function invAdd(key, d) {
+  const invGet = () => wallet.inv;
+  function invAdd(key, d) { // preview; the server's wallet message is the truth
     const v = invGet(); v[key] = (v[key] || 0) + d; if (v[key] <= 0) delete v[key];
-    localStorage.setItem("inv", JSON.stringify(v)); paintInv();
+    paintInv();
   }
   const buyToInv = (key, cost) => () => {
     if (!spend(cost)) return;
+    eco({ a: "buy", key });
     invAdd(key, 1); add([document.createTextNode(`🎒 ${INV[key].emoji} ${INV[key].name} added to your inventory`)], "sys");
   };
   function paintInv() {
@@ -1737,7 +1773,6 @@
   $("invClose").onclick = () => { $("invPanel").hidden = true; };
   $("invPanel").addEventListener("click", (e) => { if (e.target === $("invPanel")) $("invPanel").hidden = true; });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("invPanel").hidden = true; });
-  window.addEventListener("storage", (e) => { if (e.key === "inv") paintInv(); });
   for (const [id, bm] of Object.entries(BOMBS)) INV[`bomb:${id}`] = { emoji: bm.emoji, name: bm.name, use: () => {
     const wait = (Date.now() < myRapidUntil ? RAPID_COOLDOWN : BOMB_COOLDOWN) - (Date.now() - myLastBomb);
     if (wait > 0) return alert(`Wait ${Math.ceil(wait / 1000)} s before the next bomb.`), false;
@@ -1752,17 +1787,16 @@
   } };
   // ---- 🎁 received gifts (kanban #93): a live gift for me lands in the inventory and can only be sold, not passed on. Never from history.
   // Resale must not create coins: a personal gift sells for 50% of its price, an "everyone" gift for 10% per receiver (9 receivers = 90% of the price). ----
-  const GIFT_SELL_ONE = 0.5, GIFT_SELL_ALL = 0.1, GIFT_FRESH = 60000;
+  const GIFT_SELL_ONE = 0.5, GIFT_SELL_ALL = 0.1;
+  function sellItem(key, price, why) { // the server credits the receivers when it relays a gift, and pays the sale
+    if (!ecoReady) return false;
+    coins += price; paintCoins();
+    add([document.createTextNode(`+${price} 🪙 ${why}`)], "sys");
+    eco({ a: "sell", key }); return true;
+  }
   for (const [id, g] of Object.entries(GIFTS)) for (const [key, rate, label] of [[`gift:${id}`, GIFT_SELL_ONE, g.name], [`giftall:${id}`, GIFT_SELL_ALL, `${g.name} (shared)`]]) {
     const price = Math.floor(g.coins * rate);
-    INV[key] = { emoji: g.emoji, name: `${label} (sell: ${price} 🪙)`, btn: "Sell", use: () => (earn(price, `sold ${g.emoji} ${g.name}`), true) };
-  }
-  function giftLanded(m, id, to) {
-    if (m.from === name || (to !== name && to !== "everyone") || Date.now() - m.at >= GIFT_FRESH) return;
-    if (m.at <= Number(localStorage.getItem("giftAt") || 0)) return; // another tab of this browser already took it
-    localStorage.setItem("giftAt", m.at);
-    invAdd(`${to === "everyone" ? "giftall" : "gift"}:${id}`, 1);
-    add([document.createTextNode(`🎒 ${GIFTS[id].emoji} ${GIFTS[id].name} from ${m.from} added to your inventory`)], "sys");
+    INV[key] = { emoji: g.emoji, name: `${label} (sell: ${price} 🪙)`, btn: "Sell", use: () => sellItem(key, price, `sold ${g.emoji} ${g.name}`) };
   }
   $("marketList").append(...Object.entries(BOMBS).map(([id, bm]) => mcard(bm.emoji, bm.name, bm.coins, buyToInv(`bomb:${id}`, bm.coins), "Buy")));
   const rapidCard = mcard("⚡🔁", "Rapid fire (60 s)", RAPID_COST, buyToInv("rapid", RAPID_COST), "Buy");
@@ -1791,12 +1825,12 @@
   let pinTimer = 0;
   const ITEM_BUY = {
     rainbow: () => send({ type: "chat", text: `🎨 ${name} got a rainbow name (10 min)\u2063rainbow` }),
-    pin: () => { localStorage.setItem("pinNext", "1"); add([document.createTextNode("📌 Your next message will stay pinned above everyone's chat for 60 s.")], "sys"); },
-    shield: () => { localStorage.setItem("shieldUntil", Math.max(Date.now(), Number(localStorage.getItem("shieldUntil") || 0)) + SHIELD_MS); add([document.createTextNode("🛡️ Shield on: bombs, tornadoes and nudges can't touch you for 5 min.")], "sys"); },
-    box: () => { const n = Math.floor(Math.random() ** 2 * 3 * ITEMS.box.coins); n ? earn(n, "🎁 mystery box") : add([document.createTextNode("🎁 The mystery box was empty 😅")], "sys"); },
+    pin: () => { wallet.pin = true; eco({ a: "use", key: "item:pin" }); add([document.createTextNode("📌 Your next message will stay pinned above everyone's chat for 60 s.")], "sys"); },
+    shield: () => { eco({ a: "use", key: "item:shield" }); localStorage.setItem("shieldUntil", Math.max(Date.now(), Number(localStorage.getItem("shieldUntil") || 0)) + SHIELD_MS); add([document.createTextNode("🛡️ Shield on: bombs, tornadoes and nudges can't touch you for 5 min.")], "sys"); },
+    box: () => eco({ a: "use", key: "item:box" }),
   };
   for (const [id, it] of Object.entries(ITEMS)) INV[`item:${id}`] = { emoji: it.emoji, name: it.name, use: () => {
-    if (id === "pin" && localStorage.getItem("pinNext")) return alert("You already have an announcement waiting: send a message."), false;
+    if (id === "pin" && wallet.pin) return alert("You already have an announcement waiting: send a message."), false;
     ITEM_BUY[id](); return true;
   } };
   $("mItemList").append(...Object.entries(ITEMS).map(([id, it]) => mcard(it.emoji, it.name, it.coins, buyToInv(`item:${id}`, it.coins), "Buy")));
@@ -1834,7 +1868,7 @@
     const win = Math.round(bet * mult);
     if (!win) { res.textContent = `${text} · ❌ -${bet} 🪙`; add([document.createTextNode(`❌ -${bet} 🪙 game (${text})`)], "sys"); return; }
     res.textContent = win === bet ? `${text} · ↩️ bet back (±0)` : `${text} · ✅ +${win} 🪙 (net +${win - bet})`;
-    earn(win, "game");
+    earn(win, "game", res === gSlot.res ? "slot" : res === gCoin.res ? "coin" : "dice");
     if (win >= GAME_ANNOUNCE) send({ type: "chat", text: `${announce}, +${win} 🪙⁣game` });
   }
   const gSlot = gameCard("🎰", "Slot", `3 of a kind ${PAY.slotTriple}x · 💎💎💎 ${PAY.slotDiamond}x · 2 of a kind: bet back`, [["Spin", "spin"]]);
@@ -1842,7 +1876,7 @@
   gSlot.box.onclick = (e) => {
     if (!e.target.dataset.choice || slotSpinning) return;
     const bet = gameBet;
-    if (!spend(bet)) return;
+    if (!betOn("slot", bet)) return;
     const reels = [rnd(6), rnd(6), rnd(6)].map((i) => SLOT[i]);
     slotSpinning = true; gSlot.res.textContent = "…";
     const iv = setInterval(() => { gSlot.pic.textContent = [0, 1, 2].map(() => SLOT[Math.floor(Math.random() * 6)]).join(""); }, 80);
@@ -1856,14 +1890,14 @@
   const gCoin = gameCard("🪙", "Heads or Tails", `call it, ${PAY.coin}x`, [["Heads", "heads"], ["Tails", "tails"]]);
   gCoin.box.onclick = (e) => {
     const ch = e.target.dataset.choice, bet = gameBet;
-    if (!ch || !spend(bet)) return;
+    if (!ch || !betOn("coin", bet)) return;
     const r = Math.random() < 0.5 ? "tails" : "heads";
     gameWin(gCoin.res, bet, r === ch ? PAY.coin : 0, r === "tails" ? "Tails" : "Heads", `🪙 ${name} called ${r} on a coin flip`);
   };
   const gDice = gameCard("🎲", "Dice", `exact number ${PAY.diceExact}x · low/high ${PAY.diceSide}x`, [..."123456"].map((n) => [n, n]).concat([["Low 1-3", "low"], ["High 4-6", "high"]]));
   gDice.box.onclick = (e) => {
     const ch = e.target.dataset.choice, bet = gameBet;
-    if (!ch || !spend(bet)) return;
+    if (!ch || !betOn("dice", bet)) return;
     const n = rnd(6) + 1;
     const mult = ch === String(n) ? PAY.diceExact : (ch === "low" && n <= 3) || (ch === "high" && n >= 4) ? PAY.diceSide : 0;
     gDice.pic.textContent = "⚀⚁⚂⚃⚄⚅"[n - 1];
@@ -1886,7 +1920,7 @@
   const closeEcon = () => { $("econPanel").hidden = true; };
   const openEcon = () => {
     const li = (t) => `<li>${t}</li>`, sec = (s) => `${Math.round(s / 1000)} s`;
-    $("econBody").innerHTML = `<p>Your balance: <b style="color:var(--gold)">🪙 ${coins}</b> (stored only in this browser)</p>
+    $("econBody").innerHTML = `<p>Your balance: <b style="color:var(--gold)">🪙 ${coins}</b> (kept on the server)</p>
       <h4>Earning</h4><ul>${[
         `💬 Sending a message <b>+${MSG_EARN}</b> (at most once every ${sec(MSG_EARN_GAP)}; / commands don't count)`,
         `🏛️ <a href="#" id="econBank">Bank</a> term deposits: ${BANK_TERMS.map((t) => `${t.min} min <b>+${Math.round(t.rate * 100)}%</b>`).join(", ")}, paid at maturity (early withdrawal: principal only; at most ${BANK_MAX_LOCKED} locked at once). Wallet coins and the plain bank balance earn <b>no interest</b>`,
@@ -2680,7 +2714,7 @@
   }
 
   // ---- 🎵 jukebox (kanban #92): 5 coins plays a YouTube song on every page with the player invisible, 10 coins stops it.
-  // Rides chat markers: juke:<videoId>:<startedAtMs>, juke-stop, juke-fail:<startedAtMs>. Coins are local (honor system), like everything else.
+  // Rides chat markers: juke:<videoId>:<startedAtMs>, juke-stop, juke-fail:<startedAtMs>. The server charges the markers (kanban #122).
   // Everyone starts on receipt (no continuous sync); only history replay uses the clock, to join a song in progress.
   const JUKE_PRICE = 5, JUKE_STOP = JUKE_PRICE * 2, JUKE_JOIN_MS = 1800000; // history markers older than 30 min are never joined
   const JUKE_ID = /^[\w-]{11}$/, JUKE_ANY_RE = /⁣juke[:-]/;
@@ -2771,7 +2805,7 @@
   }, true);
   function jukeError(j, code) { // 2/100 bad or gone, 101/150 embedding disabled: same for everyone, so the payer's tab refunds and clears all pages. 5 is local.
     if (j.shown) jukeNote("🎵 That video can't play on the jukebox (unavailable or embedding disabled).");
-    if (j.mine && code !== 5) { earn(JUKE_PRICE, "jukebox refund"); send({ type: "chat", text: `⁣juke-fail:${j.key}` }); }
+    if (j.mine && code !== 5) { earn(JUKE_PRICE, "jukebox refund", "refund", { g: "juke" }); send({ type: "chat", text: `⁣juke-fail:${j.key}` }); }
     jukeClear();
   }
   setInterval(() => { // ended is the normal way out; this covers joining from history, players that never start, and the title
@@ -2800,10 +2834,10 @@
       return;
     }
     if (start) { // two people paid at the same moment: the later marker wins on all pages and the one it replaced gets the coins back
-      if (juke?.mine && Date.now() - juke.born < 5000) earn(JUKE_PRICE, "jukebox refund: someone else got in first");
+      if (juke?.mine && Date.now() - juke.born < 5000) earn(JUKE_PRICE, "jukebox refund: someone else got in first", "refund", { g: "juke" });
       jukeStart(m.from, start[1], Number(start[2]), true);
     } else if (stop) {
-      if (m.from === name && jukeStopMine) { if (!juke) earn(JUKE_STOP, "jukebox refund: it had already stopped"); jukeStopMine = 0; }
+      if (m.from === name && jukeStopMine) { if (!juke) earn(JUKE_STOP, "jukebox refund: it had already stopped", "refund", { g: "jukestop" }); jukeStopMine = 0; }
       jukeClear();
     } else if (juke && juke.key === Number(fail[1]) && juke.from === m.from) {
       if (juke.shown) jukeNote("🎵 That video can't play on the jukebox (unavailable or embedding disabled).");
@@ -2871,7 +2905,7 @@
     }
     if (IMG_RE.test(m.text)) return add([timeEl(m.at), document.createTextNode(`🖼️ ${m.from} sent an image` + (live ? "" : " (images aren't saved)"))], "sfx");
     const g = GIFT_RE.exec(m.text);
-    if (g && Object.hasOwn(GIFTS, g[1])) { renderGift(m, GIFTS[g[1]], g[2], live); if (live) giftLanded(m, g[1], g[2]); return; }
+    if (g && Object.hasOwn(GIFTS, g[1])) { renderGift(m, GIFTS[g[1]], g[2], live); return; }
     if (RAPID_RE.test(m.text)) return renderRapid(m, live);
     const bb = BOMB_RE.exec(m.text);
     if (bb && BOMBS[bb[1]]) return renderBomb(m, BOMBS[bb[1]], bb[1], bb[2], live);
@@ -2974,10 +3008,9 @@
     if (rename) setName(rename[1]);
     else if (/^\/motherlo(de|ad)$/i.test(t.value.trim())) motherlode();
     else if (t.value.trim()) {
-      const pin = !t.value.trim().startsWith("/") && !t.value.includes("\u2063") && localStorage.getItem("pinNext");
-      if (pin) localStorage.removeItem("pinNext");
-      send({ type: "chat", text: t.value + (pin ? "\u2063pin" : "") });
-      if (!t.value.trim().startsWith("/") && !t.value.includes("\u2063")) earnForMessage();
+      const pin = !t.value.trim().startsWith("/") && !t.value.includes("\u2063") && wallet.pin;
+      if (pin) wallet.pin = false;
+      send({ type: "chat", text: t.value + (pin ? "\u2063pin" : "") }); // the server pays the per-message coins when it relays this
     }
     t.value = "";
     sessionStorage.removeItem("chatDraft");
@@ -2993,7 +3026,7 @@
     if (listenOn) listenMark(false); // the 🎙️ follows the new name
     name = n;
     localStorage.setItem("name", name);
-    send({ type: "hello", name }); // the server announces it as "<new name> joined"
+    send({ type: "hello", name, token: ecoToken }); // the server announces it as "<new name> joined"
     if (listenOn) listenMark(true);
     paintMe();
   }
@@ -3076,21 +3109,20 @@
     ancient: { w: 5, emoji: "🗿", name: "Ancient Stone", hp: 2.5, glow: "#00e676", bonus: 200, drops: [[20, 0, "coins", 500], [20, 0, "inv", "item:shield"], [15, 0, "inv", "item:rainbow"], [25, 1, "inv", "stone:relic"], [20, 1, "wst", 20], [20, 1, "inv", "stone:glow"]] },
   };
   const STONE_ITEMS = { fire: ["🔥", "Fire shard", 150], ice: ["🧊", "Ice crystal", 150], shadow: ["🌑", "Shadow essence", 200], gold: ["🥇", "Gold nugget", 400], relic: ["🏺", "Ancient relic", 1500] };
-  for (const [k, [emoji, nm, price]] of Object.entries(STONE_ITEMS)) INV[`stone:${k}`] = { emoji, name: `${nm} (sell: ${price} 🪙)`, btn: "Sell", use: () => (earn(price, `sold ${emoji} ${nm}`), true) };
+  for (const [k, [emoji, nm, price]] of Object.entries(STONE_ITEMS)) INV[`stone:${k}`] = { emoji, name: `${nm} (sell: ${price} 🪙)`, btn: "Sell", use: () => sellItem(`stone:${k}`, price, `sold ${emoji} ${nm}`) };
   INV["stone:glow"] = { emoji: "✨", name: "Name glow (10 min)", use: () => (send({ type: "chat", text: `✨ ${name} got a glowing name (10 min)\u2063glow` }), true) };
   paintInv();
   const metinHash = (str) => { let h = 2166136261; for (const ch of str) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0; return h; };
   function metinPick(list, x, wt = (e) => e.w) { let t = list.reduce((a, e) => a + wt(e), 0) * x; for (const e of list) if ((t -= wt(e)) < 0) return e; return list[list.length - 1]; }
   function metinLoot(st) {
-    const mine = st.dmg[name] || 0;
-    if (!mine) return;
-    const r = metinRng(metinHash(st.id + ":" + name)), boost = 1 + 3 * Math.min(1, mine / st.max);
-    r(); const [, , kind, val] = metinPick(st.type.drops, r(), (e) => e[0] * (e[1] ? boost : 1));
+    if (st.dmg[name]) eco({ a: "earn", reason: "loot", id: st.id }); // the server rolls the drop
+  }
+  function metinLootShow({ kind, val, emoji, name: stone }) {
     let label;
-    if (kind === "inv") { const it = INV[val]; if (!it) return; invAdd(val, 1); label = `${it.emoji} ${it.name}`; }
-    else if (kind === "coins") { coins = Number(localStorage.getItem("coins") ?? coins) + val; localStorage.setItem("coins", coins); paintCoins(); label = `${val} 🪙`; }
+    if (kind === "inv") { const it = INV[val]; if (!it) return; label = `${it.emoji} ${it.name}`; }
+    else if (kind === "coins") label = `${val} 🪙`;
     else { localStorage.setItem("exWst", Number(localStorage.getItem("exWst") ?? 100) + val); try { exReadWst(); exPaintBal(); } catch {} label = `${val} 💠 WST`; }
-    add([document.createTextNode(`${st.type.emoji} ${st.type.name} drop → You got: ${label}`)], "sys");
+    add([document.createTextNode(`${emoji} ${stone} drop → You got: ${label}`)], "sys");
     const t = document.createElement("div"); t.className = "metinToast"; t.textContent = `🎁 You got: ${label}`;
     document.body.append(t); setTimeout(() => t.remove(), 6600);
   }
@@ -3136,10 +3168,10 @@
     if (!sfxMuted) try { tone("square", 220, 90, 0, 0.09, 0.12); tone("triangle", 900, 400, 0, 0.05, 0.08); } catch {}
     const msg = JSON.stringify({ t: "metin", id, dmg });
     for (const p of peers.values()) if (p.dc?.readyState === "open") try { p.dc.send(msg); } catch {}
-    coins = Number(localStorage.getItem("coins") ?? coins) + (type.hit || METIN_HIT); localStorage.setItem("coins", coins); paintCoins(); // quiet earn: no chat line per hit
+    if (ecoReady) { coins += type.hit || METIN_HIT; paintCoins(); eco({ a: "earn", reason: "hit", id }); } // quiet earn: no chat line per hit
     if (metinApply(id, dmg, name)) {
       const bonus = type.bonus || METIN_BONUS;
-      earn(bonus, `${type.name} last hit`);
+      earn(bonus, `${type.name} last hit`, "lasthit", { id });
       send({ type: "chat", text: `${type.emoji} ${type.name} broken! Last hit: ${name} (+${bonus} 🪙)⁣game` });
     }
   }
@@ -3174,8 +3206,7 @@
   let bjS = null, bjHost = null, bjEnd = 0, bjTimer = null, bjProbe = null, bjShoe = [], bjDealer = [], bjWant = false, bjJoinAsked = "", bjNote = "";
   let bjMine = JSON.parse(localStorage.getItem("bjMine") || "null"); // my open bet {tid, round, amt}
   const bjSaveMine = (m) => { bjMine = m; m ? localStorage.setItem("bjMine", JSON.stringify(m)) : localStorage.removeItem("bjMine"); };
-  function bjRefund() { if (bjMine) { const a = bjMine.amt; bjSaveMine(null); earn(a, "blackjack refund"); } }
-  if (bjMine) setTimeout(bjRefund); // reloaded with an open bet: that round can't be followed any more
+  function bjRefund() { if (bjMine) { const a = bjMine.amt; bjSaveMine(null); earn(a, "blackjack refund", "refund", { g: "bj" }); } }
   // cards and hand values (the shoe and the dealer's hole card live only on the host)
   function bjNewShoe() {
     const s = [];
@@ -3307,7 +3338,7 @@
       if (!me || me.bet !== bjMine.amt) bjRefund();
       else if (v.phase === "done") {
         bjSaveMine(null);
-        if (me.pay) earn(me.pay, "blackjack");
+        if (me.pay) earn(me.pay, "blackjack", "bj");
         const net = me.pay - me.bet;
         if (net >= GAME_ANNOUNCE) send({ type: "chat", text: `🃏 ${name} ${me.res === "bj" ? "hit blackjack" : "won"} at the blackjack table, +${net} 🪙⁣game` });
       }
@@ -3456,7 +3487,7 @@
     if (!me.bet || S.phase === "done") ctl.append(bjBtn("Leave table", () => { bjWant = false; bjAct({ a: "leave" }); }));
   }
   function bjBet(n) {
-    if (!bjS || bjS.phase !== "bet" || bjMine || !spend(n)) return;
+    if (!bjS || bjS.phase !== "bet" || bjMine || !betOn("bj", n)) return;
     bjSaveMine({ tid: bjS.tid, round: bjS.round, amt: n });
     bjAct({ a: "bet", amt: n });
     bjRender();
@@ -3548,7 +3579,7 @@
   }
   const jpState = () => ({ a: "state", id: jp.id, host: jp.host, left: jp.end - Date.now(), deps: jp.deps });
   function jpAdd(who, n) { const e = jp.deps.find((d) => d[0] === who); if (e) e[1] += n; else jp.deps.push([who, n]); }
-  function jpRefund(id, why) { const n = jpMine.get(id); if (n) { jpMine.delete(id); earn(n, why); } }
+  function jpRefund(id, why) { const n = jpMine.get(id); if (n) { jpMine.delete(id); earn(n, why, "refund", { g: "jp" }); } }
   function jpStartRound() {
     if (jp && !jp.done) return;
     jp = { id: Date.now() + Math.random(), host: name, end: Date.now() + JP_MS, deps: [], seen: Date.now() };
@@ -3559,7 +3590,7 @@
   function jpDeposit(n) {
     if (!jp || jp.done || Date.now() >= jp.end) return;
     if (jp.host !== name && !jpPeerOpen(jp.host)) return alert("No connection to the host.");
-    if (!spend(n)) return;
+    if (!betOn("jp", n)) return;
     jpMine.set(jp.id, (jpMine.get(jp.id) || 0) + n);
     if (jp.host === name) { jpAdd(name, n); jpSend(jpState()); } else jpSend({ a: "dep", id: jp.id, n }, jp.host);
     jpPaint();
@@ -3579,8 +3610,8 @@
   function jpWin(m) { // everyone, the host included
     const mine = jpMine.get(m.id) || 0, counted = m.deps.find((d) => d[0] === name)?.[1] || 0;
     jpMine.delete(m.id);
-    if (mine > counted) earn(mine - counted, "jackpot refund (too late)"); // deposit reached the host after the draw
-    if (m.winner === name && counted > 0) earn(m.pot, "jackpot 💰");
+    if (mine > counted) earn(mine - counted, "jackpot refund (too late)", "refund", { g: "jp" }); // deposit reached the host after the draw
+    if (m.winner === name && counted > 0) earn(m.pot, "jackpot 💰", "jp");
     if (counted > 0 && $("gamePanel").hidden) jpOpen();
     jp = { id: m.id, host: m.host, end: 0, deps: m.deps, done: true, win: m, spinning: true };
     jpToast.hidden = true;
@@ -3675,7 +3706,7 @@
   const ccOpen = () => [...peers.values()].filter((p) => p.dc?.readyState === "open" && !mod.kick.has(p.name));
   const ccSendTo = (dc, m) => { try { dc.send(JSON.stringify(m)); } catch {} };
   const ccSendAll = (m) => ccOpen().forEach((p) => ccSendTo(p.dc, m));
-  const ccBal = () => ({ t: "cc", a: "bal", name, coins: Number(localStorage.getItem("coins") ?? coins), at: Date.now() });
+  const ccBal = () => ({ t: "cc", a: "bal", name, coins, at: Date.now() });
   function ccSample() { const m = ccBal(); ccAdd(name, m.coins); ccSendAll(m); ccDraw(); }
   function ccEl(tag, attrs, parent) {
     const e = document.createElementNS(CC_NS, tag);
@@ -3785,12 +3816,11 @@
     ccDone.add(r.from + r.id);
     if (!r.pass) return;
     if (r.target === name) {
-      coins = Number(localStorage.getItem("coins") ?? coins);
       const lost = coins;
-      if (lost > 0 && spend(lost)) add([document.createTextNode(`-${lost} 🪙 seized`)], "sys");
+      if (lost > 0 && spend(lost)) eco({ a: "seized", n: lost }), add([document.createTextNode(`-${lost} 🪙 seized`)], "sys");
     } else if (Array.isArray(r.to) && r.to.includes(name)) {
       const share = Math.floor(Number(r.share));
-      if (share > 0 && share <= Number(r.bal)) earn(share, `seizure: ${r.target}`);
+      if (share > 0 && share <= Number(r.bal)) setTimeout(() => earn(share, `seizure: ${r.target}`, "seize"), 1500); // paid from what the target gave up, which arrives first
     }
     setTimeout(ccSample, 300); // the chart shows the new balances right away
   }
@@ -3909,7 +3939,7 @@
   let exWst = Number(localStorage.getItem("exWst") ?? EX_START), exSide = "b";
   const exReadWst = () => (exWst = Number(localStorage.getItem("exWst") ?? exWst));
   function exAddWst(n) { exWst = exReadWst() + n; localStorage.setItem("exWst", exWst); exPaintBal(); }
-  function exAddCoins(n) { if (!n) return; coins = Number(localStorage.getItem("coins") ?? coins) + n; localStorage.setItem("coins", coins); paintCoins(); }
+  function exAddCoins() {} // the exchange is paused (kanban #122): replaying old orders moves no coins, the server refuses new ones
   // ---- settlement of my own orders (once per event id, also across reloads and tabs) ----
   function exSettle(ev) {
     const mine = exGet("exMine", {}), save = () => localStorage.setItem("exMine", JSON.stringify(mine));
@@ -3951,6 +3981,7 @@
   // my order whose chat line never reached the server (not in ex-log or live within 2 minutes): refund it, but keep
   // it marked as lost, so it is escrowed again if it still shows up (e.g. it was missed during a reconnect)
   function exLostCheck() {
+    return; // paused (kanban #122)
     const mine = exGet("exMine", {});
     let changed = false;
     for (const o of Object.values(mine)) {
@@ -3962,11 +3993,13 @@
     if (changed) { localStorage.setItem("exMine", JSON.stringify(mine)); exPaint(); }
   }
   // ---- placing and cancelling ----
+  const EX_PAUSED = "The exchange is paused while the economy moves to the server.";
   const exSay = (s) => { if ($("exMsg")) $("exMsg").textContent = s; };
   function exPlace(side, px, qty) {
+    return exSay(EX_PAUSED);
     if (!Number.isInteger(px) || !Number.isInteger(qty) || px < 1 || qty < 1 || px > 1e6 || qty > 1e6) return exSay("Price and amount must be whole numbers ≥ 1.");
     if (ws?.readyState !== 1) return exSay("Not connected.");
-    exReadWst(); coins = Number(localStorage.getItem("coins") ?? coins);
+    exReadWst();
     if (side === "b" && coins < px * qty) return exSay(`Not enough coins: you need ${px * qty} 🪙, you have ${coins}.`);
     if (side === "s" && exWst < qty) return exSay(`Not enough ${EX_TICK}: you need ${qty}, you have ${exWst}.`);
     const id = `${name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, mine = exGet("exMine", {});
@@ -3977,6 +4010,7 @@
     exSay("");
   }
   function exCancel(o) {
+    return exSay(EX_PAUSED);
     send({ type: "chat", text: `✖️ ${name} cancelled a ${o.side === "b" ? "buy" : "sell"} order: ${o.left} ${EX_TICK} @ ${o.px}${EX_MARK}${JSON.stringify({ c: o.id })}` });
   }
   // ---- ui: 🏦 button, balances next to the coins, the panel ----
@@ -4001,7 +4035,7 @@
       <div><h4>🧾 My open orders</h4><table id="exMine"></table></div>
       <div><h4>🕒 Recent trades</h4><table id="exTrades"></table></div></div>
     <div id="exNote">Limit orders: a buy reserves price × amount coins, a sell reserves the ${EX_TICK}. Trades happen at the resting order's price; a better price is refunded.
-      Orders stay on the book until filled or cancelled. Balances live in this browser only (honour system). Click a book row to copy its price.</div></div>`;
+      Orders stay on the book until filled or cancelled. ⏸️ Paused while the economy moves to the server. Click a book row to copy its price.</div></div>`;
   document.body.append(exPanel);
   const exEl = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; };
   const exRow = (cls, cells, p) => { const tr = exEl("tr", cls, ...cells.map((c) => c instanceof Node ? exEl("td", "", c) : exEl("td", typeof c === "string" && c && isNaN(c) ? "exl" : "", String(c)))); if (p) tr.dataset.p = p; return tr; };
@@ -4009,7 +4043,7 @@
   function exPaintBal() {
     exReadWst();
     exCoins.textContent = exMeBal.textContent = `${EX_SYM} ${exWst}`;
-    if (!exPanel.hidden) $("exBal").textContent = `🪙 ${Number(localStorage.getItem("coins") ?? coins)} · ${EX_SYM} ${exWst}`;
+    if (!exPanel.hidden) $("exBal").textContent = `🪙 ${coins} · ${EX_SYM} ${exWst}`;
   }
   function exSpark(px) {
     if (px.length < 2) return "";
@@ -4074,13 +4108,10 @@
   setInterval(() => { exPaint(); exLostCheck(); }, 2000);
   exLostCheck(); exPaint();
   // ---- end Exchange JS ----
-  // ---- 🏛️ Bank (kanban #71): localStorage "bank" (plain balance, no interest) and "bankTerms" (term deposits).
-  // Maturity is by the clock, checked on load and every 5 s, so it also pays after a reload. Rates: BANK_TERMS above. ----
-  const bankGet = () => Number(localStorage.getItem("bank") || 0);
-  const bankSet = (n) => localStorage.setItem("bank", n);
-  const termsGet = () => JSON.parse(localStorage.getItem("bankTerms") || "[]");
-  const termsSet = (a) => localStorage.setItem("bankTerms", JSON.stringify(a));
-  const walletAdd = (n) => { coins = Number(localStorage.getItem("coins") ?? coins) + n; localStorage.setItem("coins", coins); paintCoins(); };
+  // ---- 🏛️ Bank (kanban #71, #122): plain balance (no interest) and term deposits live on the server, which also pays maturity by the clock.
+  // Here only the display; rates: BANK_TERMS above. ----
+  const bankGet = () => wallet.bank;
+  const termsGet = () => wallet.terms;
   const bankPanel = document.createElement("div");
   bankPanel.id = "bankPanel"; bankPanel.hidden = true;
   bankPanel.innerHTML = `<div id="bankBox" role="dialog" aria-label="Bank">
@@ -4093,12 +4124,6 @@
   document.body.append(bankPanel);
   const bankSay = (t) => { $("bankMsg").textContent = t; };
   const amtOf = (id) => Math.floor(Number($(id).value));
-  function bankTick(now = Date.now()) { // pay matured deposits into the bank balance
-    const a = termsGet(); let paid = 0;
-    for (const t of a) if (!t.done && now >= t.end) { t.done = "matured"; t.paid = t.amt + Math.floor(t.amt * t.rate); paid += t.paid; }
-    if (paid) { termsSet(a.filter((t) => !t.done || now - t.end < 86400000)); bankSet(bankGet() + paid); add([document.createTextNode(`🏛️ Term deposit matured: +${paid} 🪙 to your bank`)], "sys"); }
-    paintBank(now);
-  }
   function paintBank(now = Date.now()) {
     const b = bankGet(), mm = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms % 60000 / 1000)).padStart(2, "0")}`;
     $("meBank").textContent = `🏛️ ${b}`;
@@ -4109,20 +4134,20 @@
       + (old.length ? `<h4>Matured / closed</h4>` : "") + old.map((t) => `<div>${t.done === "matured" ? "✅" : "↩️"} ${t.amt} for ${t.min} min → ${t.paid}${t.done === "early" ? " (early)" : ""}</div>`).join("");
   }
   const openBank = () => { bankPanel.hidden = false; bankSay(""); paintBank(); };
-  $("bankDep").onclick = () => { const n = amtOf("bankAmt"); if (!(n > 0)) return bankSay("Enter an amount."); if (!spend(n)) return; bankSet(bankGet() + n); bankSay(`Deposited ${n}.`); paintBank(); };
-  $("bankWd").onclick = () => { const n = amtOf("bankAmt"); if (!(n > 0)) return bankSay("Enter an amount."); if (n > bankGet()) return bankSay(`Bank balance is only ${bankGet()}.`); bankSet(bankGet() - n); walletAdd(n); bankSay(`Withdrew ${n} to your wallet.`); paintBank(); };
+  $("bankDep").onclick = () => { const n = amtOf("bankAmt"); if (!(n > 0)) return bankSay("Enter an amount."); if (!spend(n)) return; wallet.bank += n; eco({ a: "dep", n }); bankSay(`Deposited ${n}.`); paintBank(); };
+  $("bankWd").onclick = () => { const n = amtOf("bankAmt"); if (!(n > 0)) return bankSay("Enter an amount."); if (n > bankGet()) return bankSay(`Bank balance is only ${bankGet()}.`); wallet.bank -= n; coins += n; paintCoins(); eco({ a: "wd", n }); bankSay(`Withdrew ${n} to your wallet.`); paintBank(); };
   $("termGo").onclick = () => {
     const n = amtOf("termAmt"), t = BANK_TERMS[$("termSel").value], a = termsGet(), locked = a.filter((x) => !x.done).reduce((s, x) => s + x.amt, 0), now = Date.now();
     if (!(n > 0)) return bankSay("Enter an amount.");
     if (n > bankGet()) return bankSay(`Bank balance is only ${bankGet()} (deposit from your wallet first).`);
     if (locked + n > BANK_MAX_LOCKED) return bankSay(`At most ${BANK_MAX_LOCKED} can be locked at once (now ${locked}).`);
-    bankSet(bankGet() - n); a.push({ id: `${now}-${Math.random().toString(36).slice(2, 6)}`, amt: n, min: t.min, rate: t.rate, start: now, end: now + t.min * 60000 }); termsSet(a);
+    wallet.bank -= n; eco({ a: "lock", n, term: Number($("termSel").value) });
     bankSay(`Locked ${n} for ${t.min} min.`); paintBank();
   };
   $("termList").onclick = (e) => {
     const id = e.target.dataset?.early; if (!id) return;
     const a = termsGet(), t = a.find((x) => x.id === id && !x.done); if (!t) return paintBank();
-    t.done = "early"; t.paid = t.amt; termsSet(a); bankSet(bankGet() + t.amt); bankSay(`Early withdrawal: ${t.amt} back to the bank (no interest).`); paintBank();
+    eco({ a: "early", id }); bankSay(`Early withdrawal: ${t.amt} back to the bank (no interest).`); paintBank();
   };
   $("bankBtn").onclick = openBank;
   $("bankClose").onclick = () => { bankPanel.hidden = true; };
@@ -4132,8 +4157,7 @@
   meBank.id = "meBank"; meBank.title = "Your bank balance (click: 🏛️ Bank)"; meBank.onclick = openBank;
   $("meCoins").after(meBank);
   addEventListener("DOMContentLoaded", () => $("meCoins").after(meBank)); // right after the wallet, before WST and ⚙️
-  addEventListener("storage", (e) => { if (e.key === "bank" || e.key === "bankTerms") paintBank(); });
-  bankTick(); setInterval(bankTick, 5000);
+  paintBank(); setInterval(paintBank, 5000);
   // ---- Jam (kanban #94): JS ----
   // 🎹 Shared step sequencer. server.js keeps one pattern in memory and sends all of it (a "jam" message) to everyone on
   // every change and to each new connection, so jam stays null only on a server without this feature. Sound is synthesized
@@ -4628,7 +4652,7 @@
       if (winner) {
         status(`🏆 ${winner.name} wins!${winner === bb.me ? ` +${PRIZE} 🪙` : ""}`); sWin();
         for (let i = 0; i < 40; i++) fx.push({ conf: 1, t: 2.5, x: Math.random() * W, y: -Math.random() * 60, vx: (Math.random() - 0.5) * 60, vy: 40 + Math.random() * 80, c: COLORS[i % 6] });
-        if (winner === bb.me && !bb.paid) { bb.paid = true; earn(PRIZE, "Wobble Brawl win 🤼"); }
+        if (winner === bb.me && !bb.paid) { bb.paid = true; earn(PRIZE, "Wobble Brawl win 🤼", "brawl"); }
       } else status(msg || "Nobody wins this time. Draw!");
       paintUi();
     }
