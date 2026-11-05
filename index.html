@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.85">
+<meta name="app-version" content="2026-10-30.86">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tımarhane</title>
 <style>
@@ -337,6 +337,11 @@
   #bankBox .bhead { display: flex; align-items: center; gap: .6rem; margin-bottom: .5rem; } #bankBox .bhead h3 { margin: 0; flex: 1; }
   #bankBox button { width: auto; padding: .3rem .7rem; } #bankBox input, #bankBox select { width: 7rem; }
   #bankBox .brow { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; margin: .4rem 0; }
+  #loanPrompts { position: fixed; top: 4rem; left: 50%; transform: translateX(-50%); z-index: 9000; display: flex; flex-direction: column; gap: .4rem; width: min(420px, 94vw); }
+  #loanPrompts:empty { display: none; }
+  #loanPayRow[hidden] { display: none; }
+  #loanPrompts .lcard { background: var(--bg); color: var(--fg); border: 1px solid var(--gold); border-radius: 10px; padding: .6rem .8rem; box-shadow: 0 6px 24px rgba(0,0,0,.4); display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; }
+  #loanPrompts .lcard span { flex: 1 1 100%; } #loanPrompts button { width: auto; padding: .3rem .7rem; }
   #bankBal { color: var(--gold); font-weight: bold; } #meBank { cursor: pointer; font-size: .85em; opacity: .85; }
   #exLast { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; font-size: 14px; margin-bottom: .6rem; }
   #exLast b { font-size: 1.3rem; }
@@ -1655,6 +1660,12 @@
         case "wallet":
           ecoApply(m);
           break;
+        case "debts":
+          loanApply(m);
+          break;
+        case "loan":
+          loanPrompt(m);
+          break;
         case "sys": {
           add([document.createTextNode(m.text)], "sys");
           const j = /^(.*) joined$/.exec(m.text), l = /^(.*) left$/.exec(m.text);
@@ -1778,7 +1789,7 @@
     coins = m.coins; wallet = { inv: m.inv, bank: m.bank, terms: m.terms, pin: m.pin };
     paintCoins(); paintInv(); paintBank();
     if (m.needMigrate) ecoMigrate();
-    if (m.say) add([document.createTextNode(m.say)], "sys");
+    if (m.say) { add([document.createTextNode(m.say)], "sys"); if (!bankPanel.hidden) $("loanMsg").textContent = m.say; }
     if (m.loot) metinLootShow(m.loot);
     if (!ecoLoaded) { ecoLoaded = true; payDoneCards(ecoCards); if (bjMine) bjRefund(); } // reloaded with an open bet: that round can't be followed any more
   }
@@ -4301,7 +4312,14 @@
     <div class="brow"><input id="bankAmt" type="number" min="1" step="1" placeholder="Amount"><button type="button" id="bankDep">⬇️ Deposit</button><button type="button" id="bankWd">⬆️ Withdraw</button></div>
     <h4>Term deposit (from the bank balance)</h4>
     <div class="brow"><input id="termAmt" type="number" min="1" step="1" placeholder="Amount"><select id="termSel">${BANK_TERMS.map((t, i) => `<option value="${i}">${t.min} min · +${Math.round(t.rate * 100)}%</option>`).join("")}</select><button type="button" id="termGo">🔒 Lock</button></div>
-    <div id="bankMsg"></div><div id="termList"></div></div>`;
+    <div id="bankMsg"></div><div id="termList"></div>
+    <h4>🤝 Ask for a loan</h4>
+    <div class="brow"><select id="loanTo"></select><input id="loanAmt" type="number" min="1" step="1" placeholder="Amount"><button type="button" id="loanAsk" disabled>Ask</button></div>
+    <div id="loanMsg">Loans start after the next server update.</div>
+    <h4>📒 Debts</h4>
+    <div>No interest and no forced collection: a debt is a promise.</div>
+    <div class="brow" id="loanPayRow" hidden><input id="loanPay" type="number" min="1" step="1" placeholder="Amount"><span>Repay this much (empty: all of it)</span></div>
+    <div id="debtList"></div></div>`;
   document.body.append(bankPanel);
   const bankSay = (t) => { $("bankMsg").textContent = t; };
   const amtOf = (id) => Math.floor(Number($(id).value));
@@ -4314,7 +4332,43 @@
     $("termList").innerHTML = (act.length ? `<h4>Active</h4>` : "") + act.map((t) => `<div class="brow">🔒 ${t.amt} for ${t.min} min (+${Math.round(t.rate * 100)}% → ${t.amt + Math.floor(t.amt * t.rate)}) · ⏱️ ${mm(Math.max(0, t.end - now))} <button type="button" data-early="${t.id}">Withdraw early (principal only)</button></div>`).join("")
       + (old.length ? `<h4>Matured / closed</h4>` : "") + old.map((t) => `<div>${t.done === "matured" ? "✅" : "↩️"} ${t.amt} for ${t.min} min → ${t.paid}${t.done === "early" ? " (early)" : ""}</div>`).join("");
   }
-  const openBank = () => { bankPanel.hidden = false; bankSay(""); paintBank(); };
+  const openBank = () => { bankPanel.hidden = false; bankSay(""); paintBank(); if (loansOn) { eco({ a: "loans" }); $("loanMsg").textContent = ""; } };
+  // ---- 🤝 Loans (kanban #112): the server moves the coins and keeps the debts; names are other people's text, so textContent only. ----
+  let loansOn = false; // the first "debts" message says the server knows loans; until then the Ask button stays off
+  function loanApply(m) {
+    if (!loansOn) { loansOn = true; $("loanAsk").disabled = false; $("loanMsg").textContent = ""; }
+    const sel = $("loanTo"), cur = sel.value;
+    sel.replaceChildren(...m.online.map((n) => new Option(n, n)));
+    if (m.online.includes(cur)) sel.value = cur;
+    $("loanPayRow").hidden = !m.list.some((d) => d.me === "b");
+    const btn = (text, fn) => { const b = document.createElement("button"); b.type = "button"; b.textContent = text; b.onclick = fn; return b; };
+    $("debtList").replaceChildren(...(m.list.length ? m.list.map((d) => {
+      const row = document.createElement("div"), who = document.createElement("span");
+      row.className = "brow"; who.textContent = `${d.from} owes ${d.to} 🪙 ${d.n}`;
+      row.append(who);
+      if (d.me === "b") row.append(btn("Repay", () => { eco({ a: "loanpay", id: d.id, n: amtOf("loanPay") || d.n }); $("loanPay").value = ""; }));
+      if (d.me === "l") row.append(btn("Forgive", () => { if (confirm(`Forgive ${d.from}'s debt of ${d.n}?`)) eco({ a: "loanforgive", id: d.id }); }));
+      return row;
+    }) : [document.createTextNode("Nobody owes anybody anything. Suspicious.")]));
+  }
+  $("loanAsk").onclick = () => { const n = amtOf("loanAmt"); if (!$("loanTo").value) return bankSay("Nobody else is online."); if (!(n > 0)) return bankSay("Enter a loan amount."); bankSay(""); eco({ a: "loanask", to: $("loanTo").value, n }); };
+  const loanBox = document.createElement("div");
+  loanBox.id = "loanPrompts"; document.body.append(loanBox);
+  function loanPrompt(m) {
+    const old = loanBox.querySelector(`[data-id="${CSS.escape(String(m.id))}"]`);
+    if (m.k === "gone" || old) { if (m.k === "gone") old?.remove(); return; }
+    const card = document.createElement("div"), txt = document.createElement("span");
+    card.className = "lcard"; card.dataset.id = m.id;
+    txt.textContent = `🤝 ${m.from} asks to borrow 🪙 ${m.n} from you. No interest; repaying is up to them.`;
+    card.append(txt);
+    for (const [label, a] of [["Lend", "loanyes"], ["Decline", "loanno"]]) {
+      const b = document.createElement("button"); b.type = "button"; b.textContent = label;
+      b.onclick = () => { eco({ a, id: m.id }); card.remove(); };
+      card.append(b);
+    }
+    loanBox.append(card);
+    setTimeout(() => card.remove(), m.ms);
+  }
   $("bankDep").onclick = () => { const n = amtOf("bankAmt"); if (!(n > 0)) return bankSay("Enter an amount."); if (!spend(n)) return; wallet.bank += n; eco({ a: "dep", n }); bankSay(`Deposited ${n}.`); paintBank(); };
   $("bankWd").onclick = () => { const n = amtOf("bankAmt"); if (!(n > 0)) return bankSay("Enter an amount."); if (n > bankGet()) return bankSay(`Bank balance is only ${bankGet()}.`); wallet.bank -= n; coins += n; paintCoins(); eco({ a: "wd", n }); bankSay(`Withdrew ${n} to your wallet.`); paintBank(); };
   $("termGo").onclick = () => {

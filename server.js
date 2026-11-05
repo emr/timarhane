@@ -119,6 +119,7 @@ const ECONOMY_FILE = fileURLToPath(new URL("./economy.json", import.meta.url));
 const KANBAN_FILE = fileURLToPath(new URL("./kanban.json", import.meta.url));
 const eco = existsSync(ECONOMY_FILE) ? JSON.parse(readFileSync(ECONOMY_FILE, "utf8")) : { wallets: {} }; // a corrupt file stops the start instead of wiping everyone
 const doneCards = () => { try { return JSON.parse(readFileSync(KANBAN_FILE, "utf8")).filter((c) => c.status === "done"); } catch { return []; } };
+eco.debts ??= []; // loans (kanban #112): { id, b: borrower token, l: lender token, n, at }. Tokens stay here, clients only get names.
 eco.paidCards ??= doneCards().map((c) => c.id); // cards finished before the ledger existed were already paid in the browsers
 let saveTimer = null;
 function saveNow() {
@@ -196,6 +197,84 @@ function ecoJoin(ws, token) {
   ws.token = token;
   send(ws, walletMsg(eco.wallets[token]));
 }
+
+// ---- Loans (kanban #112): the lender's coins move at accept and a debt is recorded. No interest, no forced collection: a debt is a promise. ----
+const LOAN_MAX = 10000, LOAN_TTL = 60000, LOAN_GAP = 15000, LOAN_HOUR = 10, LOAN_MAX_OPEN = 20, LOAN_PROMPTS = 3;
+const loanAsks = new Map(); // id -> { id, b, l, n, exp }, memory only: a restart drops open requests, not debts
+const nameOf = (token) => eco.wallets[token]?.name || "?";
+const onlineWallets = () => [...wss.clients].filter((c) => c.token && c.readyState === 1);
+function debtsMsg(token) { // the only loan data clients get: names and amounts, never tokens
+  const online = [...new Set(onlineWallets().filter((c) => c.token !== token).map((c) => c.name))];
+  return { type: "debts", online, list: eco.debts.map((d) => ({ id: d.id, from: nameOf(d.b), to: nameOf(d.l), n: d.n, at: d.at, me: d.b === token ? "b" : d.l === token ? "l" : "" })) };
+}
+function sendDebts() { for (const c of wss.clients) send(c, debtsMsg(c.token)); }
+const askMsg = (q) => ({ type: "loan", k: "ask", id: q.id, from: nameOf(q.b), n: q.n, ms: q.exp - Date.now() });
+function askGone(q) {
+  loanAsks.delete(q.id);
+  for (const c of wss.clients) if (c.token === q.l) send(c, { type: "loan", k: "gone", id: q.id });
+}
+function loanHello(ws) { // after every hello: the wallet's last-used name, the debts, and any prompt still waiting
+  eco.wallets[ws.token].name = ws.name;
+  save();
+  if (eco.debts.some((d) => d.b === ws.token || d.l === ws.token)) sendDebts(); else send(ws, debtsMsg(ws.token));
+  for (const q of loanAsks.values()) if (q.l === ws.token) send(ws, askMsg(q));
+}
+function loanAction(ws, w, r, m, now) {
+  const token = ws.token, n = m.n;
+  switch (m.a) {
+    case "loans": return send(ws, debtsMsg(token));
+    case "loanask": {
+      if (!isAmt(n) || n > LOAN_MAX) return refuse(ws, `❌ A loan must be 1 to ${LOAN_MAX} coins.`);
+      const owners = new Set(onlineWallets().filter((c) => c.name === m.to).map((c) => c.token)), lender = [...owners][0];
+      if (!owners.size) return refuse(ws, "❌ That person isn't online.");
+      if (owners.size > 1) return refuse(ws, "❌ More than one person is using that name right now.");
+      if (lender === token) return refuse(ws, "❌ You can't borrow from yourself.");
+      if (eco.debts.filter((d) => d.b === token).length >= LOAN_MAX_OPEN) return refuse(ws, "❌ You have too many open debts.");
+      const asks = [...loanAsks.values()];
+      if (asks.some((q) => q.b === token)) return refuse(ws, "❌ You already have a request waiting.");
+      if (asks.filter((q) => q.l === lender).length >= LOAN_PROMPTS) return refuse(ws, "❌ That person has too many requests waiting.");
+      if (!gapOk(r, "loanask", LOAN_GAP, now)) return refuse(ws, "❌ Wait a few seconds before asking again.");
+      if (!capHour(r, "loanask", 1, LOAN_HOUR, now)) return refuse(ws, "❌ Too many loan requests this hour.");
+      const q = { id: randomUUID(), b: token, l: lender, n, exp: now + LOAN_TTL };
+      loanAsks.set(q.id, q); // whether the lender can afford it is checked at accept, so asking can't probe a balance
+      for (const c of wss.clients) if (c.token === lender) send(c, askMsg(q));
+      return refuse(ws, `🤝 Asked ${nameOf(lender)} for 🪙 ${n}. Waiting for an answer…`);
+    }
+    case "loanyes": case "loanno": {
+      const q = loanAsks.get(m.id);
+      if (!q || q.l !== token || q.exp <= now) return refuse(ws, "❌ That request is gone.");
+      askGone(q);
+      if (m.a === "loanno") { refuse(ws); return sync(q.b, { say: `🤝 ${nameOf(token)} declined your loan request.` }); }
+      if (w.coins < q.n) { refuse(ws, "❌ Not enough coins in your wallet for that loan."); return sync(q.b, { say: `🤝 ${nameOf(token)} couldn't lend you 🪙 ${q.n}.` }); }
+      w.coins -= q.n; eco.wallets[q.b].coins += q.n;
+      eco.debts.push({ id: randomUUID(), b: q.b, l: token, n: q.n, at: now });
+      sync(token, { say: `🤝 You lent ${nameOf(q.b)} 🪙 ${q.n}.` }); sync(q.b, { say: `🤝 ${nameOf(token)} lent you 🪙 ${q.n}. You owe it now.` });
+      return sendDebts();
+    }
+    case "loanpay": {
+      const d = eco.debts.find((x) => x.id === m.id);
+      if (!d || d.b !== token) return refuse(ws, "❌ That isn't your debt.");
+      if (!isAmt(n) || n > d.n) return refuse(ws, `❌ Repay 1 to ${d.n} coins.`);
+      if (n > w.coins) return refuse(ws, "❌ Not enough coins in your wallet.");
+      w.coins -= n; eco.wallets[d.l].coins += n; d.n -= n;
+      if (!d.n) eco.debts.splice(eco.debts.indexOf(d), 1);
+      sync(token, { say: `🤝 You repaid ${nameOf(d.l)} 🪙 ${n}${d.n ? `, ${d.n} left` : ", all settled"}.` });
+      sync(d.l, { say: `🤝 ${nameOf(token)} repaid you 🪙 ${n}${d.n ? `, ${d.n} left` : ", all settled"}.` });
+      return sendDebts();
+    }
+    case "loanforgive": {
+      const d = eco.debts.find((x) => x.id === m.id);
+      if (!d || d.l !== token) return refuse(ws, "❌ Only the lender can forgive a debt.");
+      eco.debts.splice(eco.debts.indexOf(d), 1);
+      sync(token); sync(d.b, { say: `🤝 ${nameOf(token)} forgave your debt of 🪙 ${d.n}.` });
+      return sendDebts();
+    }
+  }
+}
+setInterval(() => { // an unanswered request just expires
+  const now = Date.now();
+  for (const q of loanAsks.values()) if (q.exp <= now) { askGone(q); sync(q.b, { say: `🤝 ${nameOf(q.l)} didn't answer your loan request.` }); }
+}, 5000);
 
 // Metin stones: same tables and hashes as the page, so type and amounts agree; the server rolls the drop.
 const METIN_TYPES = [
@@ -316,6 +395,7 @@ function ecoAction(ws, m) {
   if (++ws.ecoN > 40) return;
   const token = ws.token, w = eco.wallets[token], r = rt(token), n = m.n;
   switch (m.a) {
+    case "loans": case "loanask": case "loanyes": case "loanno": case "loanpay": case "loanforgive": return loanAction(ws, w, r, m, now);
     case "migrate": { // once per wallet: the old browser balance, capped; items start empty
       if (w.migrated) return;
       w.migrated = true;
@@ -479,6 +559,7 @@ wss.on("connection", (ws, req) => {
   ws.inCall = false;
   sendCounts();
   send(ws, jam);
+  send(ws, debtsMsg(null));
   send(ws, { type: "brawl", k: "id", id: ws.id }); // lets the client know its own id (and that this server knows Wobble Brawl)
 
   ws.on("message", (raw) => {
@@ -489,6 +570,7 @@ wss.on("connection", (ws, req) => {
         if (typeof m.name !== "string") return;
         ws.name = m.name.slice(0, 24) || "anon";
         if (!ws.token && typeof m.token === "string" && /^[\w-]{20,64}$/.test(m.token)) ecoJoin(ws, m.token);
+        if (ws.token) loanHello(ws);
         broadcast({ type: "sys", text: `${ws.name} joined` });
         break;
 
