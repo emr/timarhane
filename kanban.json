@@ -580,5 +580,11 @@
   "title": "jam uygulamasına öyle bir özellik koy ki bizim yaptığımızı daha polished hale getirip alternatifler olarak versin, orjinali de korusun, ux'i iyi düşün",
   "by": "hasan",
   "status": "todo"
+ },
+ {
+  "id": 98,
+  "title": "Yeni özellik eklendiğinde güzel sesli text-to-speech ile duyuru oku: dikkat dikkat X aktif edilmiştir, tüm yolcularımızın dikkatine, komik bir şeyler yap",
+  "by": "Amat",
+  "status": "todo"
  }
 ]
