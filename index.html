@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.65">
+<meta name="app-version" content="2026-10-30.66">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -143,6 +143,25 @@
   #cinema .bar { display: flex; justify-content: space-between; align-items: center; color: #fff; padding: .3rem .6rem; }
   #ytbox, #ytbox iframe { flex: 1; width: 100%; height: 100%; border: 0; }
   #viewer img { max-width: 95vw; max-height: 95vh; }
+  #jukePanel { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .4rem; }
+  #jukePanel[hidden] { display: none; }
+  #jukeUrl { flex: 1; min-width: 10rem; }
+  #jukebox { position: fixed; top: .4rem; left: .4rem; z-index: 19; display: flex; align-items: center; gap: .4rem; max-width: min(230px, 60vw); padding: .25rem .4rem; background: rgba(20, 14, 30, .9); color: #fff; border: 1px solid #f5c542; border-radius: 10px; font-size: 12px; }
+  #jukebox[hidden] { display: none; }
+  #jukebox button { padding: .1rem .3rem; font-size: 12px; white-space: nowrap; }
+  #jukeInfo { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .jkbox { position: relative; flex: none; width: 26px; height: 36px; border-radius: 13px 13px 3px 3px; background: linear-gradient(#d9402f, #7b241c); border: 1px solid #f5c542; animation: jkBob .6s ease-in-out infinite alternate; }
+  .jkbox::before { content: ""; position: absolute; inset: 4px 4px auto; height: 12px; border-radius: 8px 8px 2px 2px; background: linear-gradient(90deg, #ff5ea8, #ffd84d, #4de1ff); animation: jkGlow 1.2s linear infinite; }
+  .jkbox::after { content: ""; position: absolute; inset: auto 5px 4px; height: 10px; background: repeating-linear-gradient(#2a1a10 0 2px, #f5c542 2px 3px); }
+  .jknote { position: absolute; top: -2px; left: 18px; opacity: 0; font-size: 13px; animation: jkNote 1.6s ease-out infinite; }
+  .jknote + .jknote { left: 2px; animation-delay: .8s; }
+  @keyframes jkBob { from { rotate: -3deg; } to { rotate: 3deg; } }
+  @keyframes jkGlow { to { filter: hue-rotate(360deg); } }
+  @keyframes jkNote { 0% { opacity: 0; translate: 0 0; } 25% { opacity: 1; } 100% { opacity: 0; translate: 6px -18px; } }
+  @media (prefers-reduced-motion: reduce) { .jkbox, .jkbox::before { animation: none; } .jknote { display: none; } }
+  @media (max-width: 600px) { #jukebox { top: 3.2rem; } }
+  #jukeFrame { position: fixed; left: 0; bottom: 0; width: 200px; height: 200px; opacity: 0; pointer-events: none; z-index: -1; overflow: hidden; }
+  #jukeFrame iframe { pointer-events: none; }
   #kanban-wrap { position: relative; flex-shrink: 0; margin-top: .5rem; }
   #kanbanBtn { width: 100%; text-align: left; padding: .35rem .75rem; }
   #kboard { position: absolute; left: 0; right: 0; bottom: calc(100% + .35rem); height: min(60vh, 520px); z-index: 15; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); gap: .5rem; padding: .5rem; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 -6px 24px rgba(0, 0, 0, .45); }
@@ -451,6 +470,7 @@
 <h1>wstest chat</h1>
 <div id="me"><span id="meName" title="Click to rename"></span><span id="meCoins"></span><span id="meAv"></span><span id="meDone" title="Your finished kanban cards"></span><span id="meInv" title="Inventory">🎒</span></div>
 <div id="ytToast" hidden>🎬 A movie is playing — <button type="button" id="ytJoin">Join</button><button type="button" id="ytToastX" title="Dismiss">✖</button></div><div id="cinema" hidden><div class="bar"><b>🎬 Cinema</b><button type="button" id="cinemaClose" title="Close">✖</button></div><div id="ytbox"></div></div>
+<div id="jukebox" hidden role="status"><div class="jkbox" aria-hidden="true"><span class="jknote">♪</span><span class="jknote">♫</span></div><span id="jukeInfo"></span><button type="button" id="jukeMute" title="Mute the jukebox on this device only"></button><button type="button" id="jukeStop" title="Stop the song for everyone (10 coins)">🛑 10 🪙</button></div><div id="jukeFrame" aria-hidden="true"></div>
 <div id="viewer" hidden title="Click or press Esc to close"><img alt=""></div>
 <div id="status">connecting…</div>
 <div id="leaders"></div>
@@ -479,8 +499,9 @@
 </div>
 <div id="chatcol">
 <div id="log"></div>
-<form id="f"><input id="t" autocomplete="off" placeholder="Say something" autofocus><button>Send</button><button type="button" id="imgBtn" title="Send an image to everyone in the call (or paste one into the message box)">🖼️ Image</button><div class="row2"><button type="button" id="giftBtn">🎁 Gift</button><button type="button" id="sfxBtn">🔊 Sound</button><button type="button" id="nudgeBtn" title="Shake everyone's screen (like MSN)">📳 Nudge</button><button type="button" id="marketBtn">🛒 Market</button><button type="button" id="invBtn">🎒 Inventory<span id="invBadge"></span></button><button type="button" id="gameBtn">🎮 Games</button><button type="button" id="bankBtn">🏛️ Bank</button><span id="coins" title="Your coins"></span><input type="file" id="imgFile" accept="image/*" hidden></div></form>
+<form id="f"><input id="t" autocomplete="off" placeholder="Say something" autofocus><button>Send</button><button type="button" id="imgBtn" title="Send an image to everyone in the call (or paste one into the message box)">🖼️ Image</button><div class="row2"><button type="button" id="giftBtn">🎁 Gift</button><button type="button" id="sfxBtn">🔊 Sound</button><button type="button" id="jukeBtn" title="Play a YouTube song for everyone (5 coins)">🎵 Jukebox</button><button type="button" id="nudgeBtn" title="Shake everyone's screen (like MSN)">📳 Nudge</button><button type="button" id="marketBtn">🛒 Market</button><button type="button" id="invBtn">🎒 Inventory<span id="invBadge"></span></button><button type="button" id="gameBtn">🎮 Games</button><button type="button" id="bankBtn">🏛️ Bank</button><span id="coins" title="Your coins"></span><input type="file" id="imgFile" accept="image/*" hidden></div></form>
 <div id="sfxPanel" hidden></div>
+<div id="jukePanel" hidden><input id="jukeUrl" autocomplete="off" placeholder="Paste a YouTube link"><button type="button" id="jukePlay">🎵 Play · 5 🪙</button></div>
 <div id="marketPanel" hidden>
   <div id="marketBox" role="dialog" aria-label="Market">
     <div class="mhead"><h3>🛒 Market</h3><span id="mCoins"></span><button type="button" id="marketClose" title="Close">✖</button></div>
@@ -2074,12 +2095,175 @@
     return `var(--${NAME_COLORS[h % NAME_COLORS.length]})`;
   }
 
+  // ---- 🎵 jukebox (kanban #92): 5 coins plays a YouTube song on every page with the player invisible, 10 coins stops it.
+  // Rides chat markers: juke:<videoId>:<startedAtMs>, juke-stop, juke-fail:<startedAtMs>. Coins are local (honor system), like everything else.
+  // Everyone starts on receipt (no continuous sync); only history replay uses the clock, to join a song in progress.
+  const JUKE_PRICE = 5, JUKE_STOP = JUKE_PRICE * 2, JUKE_JOIN_MS = 1800000; // history markers older than 30 min are never joined
+  const JUKE_ID = /^[\w-]{11}$/, JUKE_ANY_RE = /⁣juke[:-]/;
+  const JUKE_RE = /⁣juke:([\w-]{11}):(\d{1,16})$/, JUKE_STOP_RE = /⁣juke-stop$/, JUKE_FAIL_RE = /⁣juke-fail:(\d{1,16})$/;
+  let juke = null, jukeMine = 0, jukeStopMine = 0, jukeSilent = false, jukeTapped = false, jukeLast = null;
+  function jukeParse(raw) { // returns a validated video id or null; nothing else from the input is ever used
+    const s = String(raw ?? "").trim();
+    if (JUKE_ID.test(s)) return s;
+    let u;
+    try { u = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`); } catch { return null; }
+    const host = u.hostname.toLowerCase().replace(/^(?:www|m|music)\./, "");
+    const id = host === "youtu.be" ? u.pathname.split("/")[1]
+      : host !== "youtube.com" ? null
+      : u.pathname === "/watch" ? u.searchParams.get("v")
+      : /^\/shorts\/([^/]+)/.exec(u.pathname)?.[1];
+    return JUKE_ID.test(id || "") ? id : null;
+  }
+  function jukeToast(text) {
+    const n = document.createElement("div"); n.className = "sndnote"; n.textContent = text;
+    document.body.append(n); setTimeout(() => n.remove(), 4000);
+  }
+  const jukeNote = (text) => add([document.createTextNode(text)], "sys");
+  function jukePaint() {
+    const j = juke;
+    if (!j) return;
+    $("jukeInfo").textContent = j.auto ? "🔇 tap to hear" : j.title || `${j.from}'s song`;
+    $("jukeInfo").title = j.title || "";
+    $("jukeMute").textContent = j.auto || jukeSilent ? "🔇" : "🔈";
+  }
+  function jukeShow(j) {
+    j.shown = true;
+    $("jukebox").hidden = false;
+    jukePaint();
+    if (j.auto) jukeToast("🔇 tap the page once to hear the jukebox");
+  }
+  function jukeClear() {
+    const j = juke;
+    juke = null;
+    try { j?.p?.destroy?.(); } catch {}
+    $("jukeFrame").replaceChildren();
+    $("jukebox").hidden = true;
+  }
+  async function jukeStart(from, id, key, live, at) {
+    jukeClear();
+    const j = juke = { from, id, key, live, t0: live ? Date.now() : at, born: Date.now(), mine: live && from === name && key === jukeMine, auto: false, shown: false, p: null, title: "" };
+    if (j.mine) jukeMine = 0;
+    if (live) jukeShow(j);
+    await loadYT();
+    if (juke !== j) return;
+    const box = document.createElement("div");
+    $("jukeFrame").replaceChildren(box);
+    j.p = new YT.Player(box, {
+      videoId: id, width: 200, height: 200,
+      playerVars: { autoplay: 0, playsinline: 1, controls: 0, disablekb: 1, fs: 0, rel: 0 },
+      events: {
+        onReady: () => { if (juke === j) jukeGo(j); },
+        onStateChange: (e) => { if (juke === j && e.data === 0) jukeClear(); }, // ended
+        onError: (e) => { if (juke === j) jukeError(j, e.data); },
+      },
+    });
+  }
+  // Autoplay: sound only if this page has been tapped; otherwise play muted and let the next tap turn it on, like unmuteVideo.
+  // A joiner from history starts muted too, since it may have to seek first.
+  function jukeGo(j) {
+    const sound = j.live && !jukeSilent && (navigator.userActivation?.hasBeenActive ?? jukeTapped);
+    if (sound) j.p.unMute(); else { j.p.mute(); j.auto = !jukeSilent; }
+    j.p.playVideo();
+    if (j.shown && j.auto) jukeToast("🔇 tap the page once to hear the jukebox");
+    jukePaint();
+    if (sound) setTimeout(() => jukeCheck(j), 4000);
+  }
+  function jukeCheck(j) { // the browser refused sound (still not playing or buffering): fall back to muted plus the hint
+    if (juke !== j || jukeSilent || [1, 3].includes(j.p.getPlayerState?.())) return;
+    j.p.mute(); j.p.playVideo(); j.auto = true;
+    jukeToast("🔇 tap the page once to hear the jukebox");
+    jukePaint();
+  }
+  function jukeTap() {
+    const j = juke;
+    if (!j?.auto || !j.p?.unMute) return;
+    j.auto = false; j.p.unMute(); j.p.playVideo();
+    jukePaint();
+    setTimeout(() => jukeCheck(j), 2000);
+  }
+  for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, (e) => {
+    jukeTapped = true;
+    if (!e.target?.closest?.("#jukebox button")) jukeTap();
+  }, true);
+  function jukeError(j, code) { // 2/100 bad or gone, 101/150 embedding disabled: same for everyone, so the payer's tab refunds and clears all pages. 5 is local.
+    if (j.shown) jukeNote("🎵 That video can't play on the jukebox (unavailable or embedding disabled).");
+    if (j.mine && code !== 5) { earn(JUKE_PRICE, "jukebox refund"); send({ type: "chat", text: `⁣juke-fail:${j.key}` }); }
+    jukeClear();
+  }
+  setInterval(() => { // ended is the normal way out; this covers joining from history, players that never start, and the title
+    const j = juke;
+    if (!j) return;
+    const dur = j.p?.getDuration?.() || 0, now = Date.now();
+    if (!dur) {
+      if (now - j.born < 30000) return;
+      if (j.shown) jukeNote("🎵 The jukebox player couldn't load on this device.");
+      return jukeClear();
+    }
+    const elapsed = (now - j.t0) / 1000;
+    if (elapsed > dur + (j.shown ? 60 : 0)) return jukeClear(); // old song already over: never shown, no sound, no coins
+    if (!j.shown) { if (elapsed > 0) j.p.seekTo(elapsed, true); jukeShow(j); }
+    const title = j.p.getVideoData?.()?.title;
+    if (title && title !== j.title) { j.title = title; jukePaint(); }
+  }, 1000);
+  function renderJuke(m, live) {
+    const start = JUKE_RE.exec(m.text), stop = JUKE_STOP_RE.test(m.text), fail = JUKE_FAIL_RE.exec(m.text);
+    if (!start && !stop && !fail) return; // malformed or crafted marker: ignored
+    const line = m.text.slice(0, m.text.indexOf("⁣"));
+    if (line.trim()) add([timeEl(m.at), document.createTextNode(line)], "sfx");
+    if (!live) { // history replay: only remember the latest song; it never charges or refunds
+      if (start) jukeLast = { m, id: start[1], key: Number(start[2]) };
+      else if (stop || (jukeLast?.key === Number(fail[1]) && jukeLast.m.from === m.from)) jukeLast = null;
+      return;
+    }
+    if (start) { // two people paid at the same moment: the later marker wins on all pages and the one it replaced gets the coins back
+      if (juke?.mine && Date.now() - juke.born < 5000) earn(JUKE_PRICE, "jukebox refund: someone else got in first");
+      jukeStart(m.from, start[1], Number(start[2]), true);
+    } else if (stop) {
+      if (m.from === name && jukeStopMine) { if (!juke) earn(JUKE_STOP, "jukebox refund: it had already stopped"); jukeStopMine = 0; }
+      jukeClear();
+    } else if (juke && juke.key === Number(fail[1]) && juke.from === m.from) {
+      if (juke.shown) jukeNote("🎵 That video can't play on the jukebox (unavailable or embedding disabled).");
+      jukeClear();
+    }
+  }
+  function jukePlay() {
+    const id = jukeParse($("jukeUrl").value);
+    if (!id) return jukeToast("🎵 That isn't a YouTube link.");
+    if (juke) return jukeToast(`🎵 A song is already playing. Wait for it to end, or stop it for ${JUKE_STOP} 🪙.`);
+    if (ws?.readyState !== 1) return jukeToast("🎵 Not connected, try again in a moment.");
+    if (coins < JUKE_PRICE) return jukeToast(`🎵 Not enough coins: the jukebox costs ${JUKE_PRICE} 🪙, you have ${coins}.`);
+    if (!spend(JUKE_PRICE)) return;
+    jukeMine = Date.now();
+    send({ type: "chat", text: `🎵 ${name} put a coin in the jukebox⁣juke:${id}:${jukeMine}` });
+    $("jukeUrl").value = ""; $("jukePanel").hidden = true;
+  }
+  $("jukeBtn").onclick = () => { $("jukePanel").hidden = !$("jukePanel").hidden; if (!$("jukePanel").hidden) $("jukeUrl").focus(); };
+  $("jukePlay").onclick = jukePlay;
+  $("jukeUrl").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); jukePlay(); } };
+  $("jukeStop").onclick = () => {
+    if (!juke || Date.now() - jukeStopMine < 5000) return;
+    if (ws?.readyState !== 1) return jukeToast("🎵 Not connected, try again in a moment.");
+    if (coins < JUKE_STOP) return jukeToast(`🎵 Not enough coins: stopping costs ${JUKE_STOP} 🪙, you have ${coins}.`);
+    if (!spend(JUKE_STOP)) return;
+    jukeStopMine = Date.now();
+    send({ type: "chat", text: `🛑 ${name} paid ${JUKE_STOP} 🪙 to stop the jukebox⁣juke-stop` });
+  };
+  $("jukeMute").onclick = () => {
+    const j = juke;
+    if (!j) return;
+    if (j.auto) return jukeTap();
+    jukeSilent = !jukeSilent;
+    if (jukeSilent) j.p?.mute?.();
+    else if (j.p?.unMute) { j.p.unMute(); j.p.playVideo(); setTimeout(() => jukeCheck(j), 2000); }
+    jukePaint();
+  };
   function renderChat(m, live = false) {
     if (m.text === "\u2063kb") { if (live) pollPage(); return; } // board changed (kanban #77): refetch now, show nothing
     people.add(m.from);
     if (live && m.from === name) logPinned = true; // your own message always scrolls into view
     if (applyMod(m, live)) return;
     if (mod.kick.has(m.from)) return; // kicked people's messages are hidden
+    if (JUKE_ANY_RE.test(m.text)) return renderJuke(m, live);
     const bo = BOOST_RE.exec(m.text.trim());
     if (bo) return renderBoost(m, Number(bo[2]), !!bo[1]);
     const sh = SHARE_RE.exec(m.text);
@@ -2137,6 +2321,7 @@
   try {
     const past = JSON.parse($("chat-history").textContent || "[]");
     past.forEach((m) => renderChat(m));
+    if (jukeLast && Date.now() - jukeLast.m.at < JUKE_JOIN_MS) jukeStart(jukeLast.m.from, jukeLast.id, jukeLast.key, false, jukeLast.m.at);
     if (past.length) add([document.createTextNode("Earlier messages are above. New ones appear below.")], "sys");
   } catch (err) {
     console.error("could not load chat history", err);
