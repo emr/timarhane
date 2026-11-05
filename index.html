@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.68">
+<meta name="app-version" content="2026-10-30.69">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wstest chat</title>
 <style>
@@ -330,6 +330,8 @@
   #jamLegend { font-size: 12px; display: flex; flex-wrap: wrap; gap: .6rem; }
   #jamLegend:empty, #jamNote:empty { display: none; }
   #jamNote { font-size: 13px; color: var(--warn); }
+  #jamParrot { width: 44px; height: 44px; flex: none; overflow: visible; }
+  #jamParrotHead { transform-origin: 23px 23px; }
   @media (max-width: 500px) { #jamBox { padding: .5rem; } #jamGrid { grid-template-columns: 1.9rem repeat(16, minmax(0, 1fr)); } #jamGrid button.jamCell { height: 36px; } }
   /* ---- end Jam CSS ---- */
   /* ---- Arcade (kanban #79): CSS ---- */
@@ -3593,7 +3595,7 @@
   let jam = null, jamCtx = null, jamOut = null, jamTimer = null, jamNext = 0, jamPos = 0, jamTempoBusy = false;
   const jamPanel = Object.assign(document.createElement("div"), { id: "jamPanel", hidden: true });
   jamPanel.innerHTML = `<div id="jamBox" role="dialog" aria-label="Jam">
-    <div class="jamHead"><h3>🎹 Jam</h3><button type="button" id="jamClose" title="Close (the music keeps playing until you press Stop)">✖</button></div>
+    <div class="jamHead"><h3>🎹 Jam</h3><svg id="jamParrot" viewBox="0 0 48 48" role="img" aria-label="Parrot that nods on the beat"><path d="M4 44h40" stroke="#7a5230" stroke-width="3" stroke-linecap="round"/><path d="M14 30 4 42l8-1 2 4 7-10z" fill="#2465c9"/><ellipse cx="21" cy="29" rx="9.5" ry="13" transform="rotate(18 21 29)" fill="#d8352a"/><path d="M21 22c-7 2-10 10-9 17 6-2 11-8 11-15z" fill="#2465c9"/><path d="M21 22c-4 1-7 4-8 8 4-1 8-3 9-7z" fill="#f2c230"/><path d="M22 41v3M27 40v4" stroke="#444" stroke-width="2"/><g id="jamParrotHead"><circle cx="27" cy="14" r="9" fill="#d8352a"/><ellipse cx="31" cy="14" rx="5" ry="5.5" fill="#fff"/><circle cx="31" cy="12.5" r="1.8" fill="#111"/><path d="M34.5 9.5c6-.5 8 5 6 11-1.5-3-4-4-7-4z" fill="#333"/></g></svg><button type="button" id="jamClose" title="Close (the music keeps playing until you press Stop)">✖</button></div>
     <div class="jamBar"><button type="button" id="jamPlayBtn">▶ Play</button><label>Tempo <input type="range" id="jamTempo" min="60" max="180" step="1" value="110"> <span id="jamBpm">110</span></label><button type="button" id="jamClear">🧹 Clear</button><button type="button" id="jamSave" title="Download 4 loops as a WAV file">💾 WAV</button></div>
     <div id="jamNote"></div><div id="jamGrid" class="off"></div><div id="jamLegend"></div></div>`;
   document.body.append(jamPanel);
@@ -3647,19 +3649,24 @@
     return jamCtx;
   }
   function jamShow(s) { jamCells.forEach((row) => row.forEach((c, i) => c.classList.toggle("now", i === s))); }
+  function jamBob() { // driven by the step callback below, so a nod always lasts one beat at the current tempo
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    $("jamParrotHead").animate([{ transform: "rotate(0deg)" }, { transform: "rotate(20deg)", offset: 0.3 }, { transform: "rotate(0deg)" }], { duration: 54000 / jam.bpm, easing: "ease-out" });
+  }
   function jamTick() {
     const now = jamCtx.currentTime;
     if (jamNext < now) jamNext = now + 0.02; // fell behind (a throttled background tab): skip ahead instead of bursting
     while (jamNext < now + 0.2) {
       const s = jamPos;
       for (let r = 0; r < JAM_ROWS.length; r++) if (jam.grid[r]?.[s]) jamSound(jamCtx, jamOut, r, jamNext);
-      setTimeout(() => { if (jamTimer) jamShow(s); }, (jamNext - now) * 1000);
+      setTimeout(() => { if (jamTimer) { jamShow(s); if (s % 4 === 0) jamBob(); } }, (jamNext - now) * 1000); // 4 steps per beat
       jamPos = (s + 1) % JAM_STEPS;
       jamNext += 15 / jam.bpm; // one step is a 16th note
     }
   }
   function jamStop() {
     clearInterval(jamTimer); jamTimer = null; jamShow(-1);
+    $("jamParrotHead").getAnimations().forEach((a) => a.cancel());
     $("jamPlayBtn").textContent = "▶ Play"; $("jamBtn").textContent = "🎹 Jam";
   }
   $("jamPlayBtn").onclick = () => {
