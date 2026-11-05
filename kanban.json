@@ -676,5 +676,17 @@
   "title": "offline mod yap server kapalıyken client'lar bekleme odasında beklesinler. bekleme odasını türk misafir odası şeklinde tasarla",
   "by": "emo",
   "status": "todo"
+ },
+ {
+  "id": 114,
+  "title": "kullandigin sese gore kameraya filtre gelsin",
+  "by": "ak",
+  "status": "todo"
+ },
+ {
+  "id": 115,
+  "title": "HATA: robot sesi kötü, düzelt",
+  "by": "ak",
+  "status": "todo"
  }
 ]
