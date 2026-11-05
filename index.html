@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-10-30.84">
+<meta name="app-version" content="2026-10-30.85">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tımarhane</title>
 <style>
@@ -44,6 +44,19 @@
   .tile.camhide { display: none; } /* camera off while sharing: only the screen tile shows (kanban #84) */
   .tile.camoff video, #stage .slot.camoff video { visibility: hidden; } /* camera off placeholder (kanban #87) */
   .tile.camoff { min-width: 8rem; }
+  /* voice effect look (kanban #114): a filter on the video and an overlay on ::after, gone while the camera is off or hidden; no layout change */
+  [data-fx] > :not(video) { z-index: 1; }
+  .tile[data-fx]:not(.camoff):not(.modhidden)::after, #stage .slot[data-fx]:not(.camoff):not(.modhidden)::after { content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+  [data-fx="Karaoke"] > video { filter: sepia(.45) saturate(1.6) hue-rotate(-10deg) brightness(1.08); }
+  .tile[data-fx="Karaoke"]::after, #stage .slot[data-fx="Karaoke"]::after { animation: fxTwinkle 1.6s ease-in-out infinite; background: radial-gradient(circle at 14% 22%, #fff 0 2px, rgba(255, 225, 140, .75) 3px, transparent 8px), radial-gradient(circle at 82% 16%, #fff 0 1.5px, rgba(255, 225, 140, .75) 2.5px, transparent 6px), radial-gradient(circle at 68% 62%, #fff 0 1.5px, rgba(255, 225, 140, .7) 2.5px, transparent 6px), radial-gradient(circle at 28% 74%, #fff 0 1.5px, rgba(255, 225, 140, .7) 2.5px, transparent 7px), radial-gradient(circle at 48% 12%, #fff 0 1px, rgba(255, 225, 140, .7) 2px, transparent 5px), radial-gradient(circle at 92% 80%, #fff 0 1px, rgba(255, 225, 140, .7) 2px, transparent 5px); }
+  @keyframes fxTwinkle { 50% { opacity: .3; } }
+  @media (prefers-reduced-motion: reduce) { .tile[data-fx="Karaoke"]::after, #stage .slot[data-fx="Karaoke"]::after { animation: none; } }
+  [data-fx="Robot"] > video { filter: grayscale(1) contrast(1.3) brightness(.95); }
+  .tile[data-fx="Robot"]::after, #stage .slot[data-fx="Robot"]::after { background: repeating-linear-gradient(0deg, rgba(0, 0, 0, .3) 0 1px, transparent 1px 3px), linear-gradient(rgba(110, 160, 210, .2), rgba(110, 160, 210, .2)); }
+  [data-fx="Chipmunk"] > video { filter: saturate(2.2) brightness(1.2) contrast(1.05); }
+  [data-fx="Deep"] > video { filter: brightness(.55) contrast(1.3) saturate(.65); }
+  .tile[data-fx="Deep"]::after, #stage .slot[data-fx="Deep"]::after { background: radial-gradient(ellipse at center, transparent 35%, rgba(0, 0, 0, .75) 100%); }
+  .tile[data-fx].camoff::after, #stage .slot[data-fx].camoff::after { background: none; animation: none; }
   .tile.camoff::after, #stage .slot.camoff::after { content: "\1F6AB\1F4F7\A" attr(data-name); white-space: pre; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; color: #fff; font-size: 14px; pointer-events: none; }
   #videos:empty { display: none; }
   .tile { position: relative; background: var(--stagebg); border-radius: 8px; overflow: hidden; flex-shrink: 0; height: 100%; }
@@ -1237,6 +1250,10 @@
   // (never to the speakers, so no feedback) and replaceTracks that onto the audio senders (no renegotiation).
   // localStream keeps the raw mic, so the meter, Mute, /mute and the device picker keep working; fxSync copies Mute onto the effect track. ----
   const fxWrap = $("fxWrap"), fxBtn = $("fxBtn"), fxMenu = $("fxMenu");
+  const FX_NAMES = ["Normal", "Karaoke", "Robot", "Chipmunk", "Deep"];
+  // Voice effect look (kanban #114): peers learn the effect over the data channel ({t:"fx", v}); pages without this code ignore it.
+  function fxLook(el, v) { if (!el) return; if (v === "Normal") delete el.dataset.fx; else el.dataset.fx = v; }
+  function sendFx(dc) { try { if (dc?.readyState === "open") dc.send(JSON.stringify({ t: "fx", v: fxName })); } catch {} }
   const fxSenders = (p) => p.pc.getSenders().filter((x) => x !== p.screenTx?.sender && x.track?.kind === "audio");
   function fxSync() {
     const raw = localStream?.getAudioTracks()[0];
@@ -1298,6 +1315,8 @@
     fxBtn.classList.toggle("fxon", fxName !== "Normal");
     fxBtn.textContent = "🎭 " + (fxName !== "Normal" ? fxName : "Voice effect");
     for (const b of fxMenu.children) b.setAttribute("aria-checked", b.textContent === fxName);
+    fxLook(document.querySelector("#videos .tile.self:not(.sharing)"), fxName);
+    for (const p of peers.values()) sendFx(p.dc);
     paintMe();
   }
   const fxOpen = (on) => {
@@ -1307,7 +1326,7 @@
     const over = fxMenu.getBoundingClientRect().right - document.documentElement.clientWidth + 6;
     if (over > 0) fxMenu.style.left = `${-over}px`;
   };
-  fxMenu.append(...["Normal", "Karaoke", "Robot", "Chipmunk", "Deep"].map((n) => {
+  fxMenu.append(...FX_NAMES.map((n) => {
     const b = document.createElement("button"); b.type = "button"; b.textContent = n;
     b.setAttribute("role", "menuitemradio"); b.setAttribute("aria-checked", n === fxName);
     b.onclick = () => { fxOpen(false); if (n !== fxName) { fxName = n; fxApply(); applyAv(); } };
@@ -2551,6 +2570,7 @@
       v.style.transform = t.classList.contains("self") && !t.classList.contains("sharing") && !t.classList.contains("rear") ? "scaleX(-1)" : "";
       slot.classList.toggle("modhidden", t.classList.contains("modhidden"));
       slot.classList.toggle("camoff", t.classList.contains("camoff")); slot.dataset.name = t.dataset.name || "";
+      fxLook(slot, t.dataset.fx || "Normal");
     });
     layoutSidebar(now);
   }
@@ -2666,9 +2686,11 @@
         const m = JSON.parse(e.data);
         if (m.t === "yt") ytRecv(dc, m);
         if (m.t === "cam") { peer.camOn = !!m.on; syncCamHide(); }
+        if (m.t === "fx" && FX_NAMES.includes(m.v)) fxLook(peer.tile, m.v);
       } catch {}
     };
-    if (dc.readyState === "open") sendCam(dc); else dc.addEventListener("open", () => sendCam(dc));
+    const hello = () => { sendCam(dc); sendFx(dc); };
+    if (dc.readyState === "open") hello(); else dc.addEventListener("open", hello);
     const ask = () => dc.send(JSON.stringify({ t: "yt", a: "sync?" })); // newcomer: is anyone watching something?
     if (dc.readyState === "open") ask(); else dc.addEventListener("open", ask);
   }
