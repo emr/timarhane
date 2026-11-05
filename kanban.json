@@ -718,5 +718,11 @@
   "title": "çevirmeli bağlantı sesi ekle sound efektlerinin içine",
   "by": "hasan",
   "status": "todo"
+ },
+ {
+  "id": 121,
+  "title": "Yenileyince \"neler değişti\" notu ve görünür sürüm numarası (emo: update bildirimi geliyor ama yeniliyoruz hiçbir şey değişmiyor)",
+  "by": "emo",
+  "status": "todo"
  }
 ]
