@@ -670,5 +670,11 @@
   "title": "borç isteme özelliği koy kim kime ne borcu var görünsün bir yerde",
   "by": "emo",
   "status": "todo"
+ },
+ {
+  "id": 113,
+  "title": "offline mod yap server kapalıyken client'lar bekleme odasında beklesinler. bekleme odasını türk misafir odası şeklinde tasarla",
+  "by": "emo",
+  "status": "todo"
  }
 ]
