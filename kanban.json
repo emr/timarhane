@@ -640,5 +640,11 @@
   "title": "gizemli buton chat menüsünde olsun ilk, görünümü de bizim default butonlardan olsun",
   "by": "emo",
   "status": "doing"
+ },
+ {
+  "id": 108,
+  "title": "arkaya çok subtle background müzikler ekle. müzik çalmazken arkada çalsın düşük seste rahatsız etmesin ama kapatıp açabilelim",
+  "by": "hasan",
+  "status": "todo"
  }
 ]
