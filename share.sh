@@ -57,9 +57,10 @@ for _ in $(seq 60); do grep -q "Registered tunnel connection" "$LOGS/tunnel.log"
 grep -q "Registered tunnel connection" "$LOGS/tunnel.log" || { tail -20 "$LOGS/tunnel.log" >&2; die "The tunnel didn't connect"; }
 
 if [ -n "$DOMAIN" ]; then URL=https://$DOMAIN; else URL=$(grep -oE 'https://[-a-z0-9]+\.trycloudflare\.com' "$LOGS/tunnel.log" | head -1); fi
-# A new hostname takes a few seconds to appear; asking for it earlier gets "not found" cached on the asking machine.
+# A new hostname can take a minute to appear; asking for it earlier gets "not found" cached on the asking machine.
 if command -v dig >/dev/null; then
-  for _ in $(seq 30); do [ -n "$(dig +short @1.1.1.1 "${URL#https://}")" ] && break; sleep 1; done
+  echo "• Waiting for the link to go live…"
+  for _ in $(seq 120); do [ -n "$(dig +short @1.1.1.1 "${URL#https://}")" ] && break; sleep 1; done
 fi
 echo
 echo "  Share this link: $URL"
